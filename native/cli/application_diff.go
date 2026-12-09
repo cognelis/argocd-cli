@@ -13,10 +13,6 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-type appDiffExit int
-
-func (appDiffExit) Error() string { return "application differences found" }
-
 func nativeAppDiff() nativeAction {
 	c := &cobra.Command{Use: "diff APPNAME", Short: "Compare the desired and live application manifests", Args: cobra.ExactArgs(1)}
 	f := c.Flags()
@@ -78,7 +74,7 @@ func nativeAppDiff() nativeAction {
 		code, _ := f.GetInt("diff-exit-code")
 		enabled, _ := f.GetBool("exit-code")
 		if changed && enabled && code != 0 {
-			return appDiffExit(code)
+			return productExitStatus(code)
 		}
 		return nil
 	}}

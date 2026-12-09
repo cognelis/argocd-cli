@@ -7,6 +7,7 @@
 - Operate ApplicationSets directly, including multi-document previews, generation and resource-version watches. Read application details and trees, wait for selected workloads, delete applications and roll back to a deployment history ID.
 - Create applications from flags or multi-document manifests, update and unset individual sources, and generate application manifests offline.
 - Sync selected resources and source revisions, wait for the submitted operation, preview changes and compare manifests through the native client. Server-side comparisons and filtered manifest uploads use protobuf.
+- Export and restore Argo CD backups directly through Kubernetes, including namespace filters, private backup files, dry runs and conflict retries. Validate file or ConfigMap RBAC policies and check permissions with the pinned Casbin model.
 - Register or remove cluster credentials, manage service account permissions and generate a declarative cluster Secret using the selected Kubernetes context.
 - Read live and desired manifests, resolve named source revisions and render local directory, Jsonnet, Helm and Kustomize projects. Keep source files intact during local Kustomize overrides.
 - Manage repository registrations, credential templates and trusted SSH/TLS certificates through the native client. Preserve repository URLs containing slashes, colons and plus signs in REST requests.

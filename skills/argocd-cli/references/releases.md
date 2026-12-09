@@ -70,3 +70,5 @@ argocd-cli --profile "$profile" app wait "$app" --operation --health --timeout 3
 ```
 
 Read the Application again. Report the applied revision, workload health and any remaining drift from Git. A successful rollback can leave that drift until the declaration changes. [Upstream automated sync policy](https://argo-cd.readthedocs.io/en/release-3.5/user-guide/auto_sync/)
+
+For a permission question about a policy under review, run `admin settings rbac can SUBJECT ACTION RESOURCE OBJECT --policy-file policy.csv -q`. An exit status of 1 with empty stderr means denied. For a restore, use the designated Kubernetes context and `admin import BACKUP --dry-run` to review changed resources and pruning. Backup files can contain credentials. Give the operator the file path and change summary.

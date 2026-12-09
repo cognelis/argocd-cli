@@ -10,6 +10,8 @@ Administrative commands for cluster namespaces, kubeconfig generation, project R
 
 Use `app sync --preview-changes` to review a sync and `app diff` to compare desired and live state. Ordinary comparisons work through REST. Explicit server-side diff and server-side local manifest generation use gRPC or gRPC-Web because the Argo CD REST gateway cannot represent these requests.
 
+`admin export -o backup.yaml` writes a private backup. Preview a restore with `admin import backup.yaml --dry-run`. Use `admin settings rbac can` with `--policy-file` to check a local policy or `--namespace` to query a Kubernetes ConfigMap. The quiet check returns 0 for an allowed request and 1 for a denial.
+
 ## Install
 
 Install from the public npm registry with Node.js 22.15 or newer. The small npm package downloads one matching native archive from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Subsequent commands work offline.

@@ -84,6 +84,8 @@ func addNativeAdminKube(root *cobra.Command) {
 	addAdminReconcileDiff(nativeGroup(root, "admin app"))
 	addAdminAllowList(nativeGroup(root, "admin proj"))
 	addAdminClusters(root)
+	addAdminBackup(admin)
+	addAdminRBAC(root)
 }
 
 func initialClusterPassword(c *cobra.Command, _ []string, k adminKube) error {

@@ -10,6 +10,8 @@
 
 可用 `app sync --preview-changes` 预览同步，或用 `app diff` 比较期望状态与实际状态。普通比较支持 REST。显式要求服务端计算差异或上传本地文件生成清单时，客户端使用 gRPC 或 gRPC-Web，因为 Argo CD 的 REST 网关无法完整传递这些请求。
 
+`admin export -o backup.yaml` 会写入仅当前用户可读写的备份文件，可用 `admin import backup.yaml --dry-run` 预览恢复。检查 RBAC 时，给 `admin settings rbac can` 传 `--policy-file` 可离线读取策略，传 `--namespace` 会读取 Kubernetes ConfigMap。静默模式允许时退出码为 0，拒绝时为 1。
+
 ## 安装
 
 使用 Node.js 22.15 或更高版本从公共 npm 安装。小型 npm 包按系统和 CPU 从 GitHub Releases 下载一个原生包，并按包内固定的 SHA-256 校验。禁用安装脚本时会在首次运行时下载，之后可以离线使用。
