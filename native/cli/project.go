@@ -50,10 +50,10 @@ func nativeProjects() []nativeAction {
 	get := &cobra.Command{Use: "get PROJECT", Short: "Get project details", Args: cobra.ExactArgs(1)}
 	list.Flags().StringP("output", "o", "wide", "Output format (wide, name, json or yaml)")
 	get.Flags().StringP("output", "o", "wide", "Output format (wide, json or yaml)")
-	return append([]nativeAction{{create, writeProject}, {set, writeProject}, {remove, deleteProjects}, {list, listNativeProjects}, {get, getNativeProject}}, nativeProjectRules()...)
+	return append([]nativeAction{{create, writeProject}, {set, writeProject}, {remove, deleteProjects}, {list, listNativeProjects}, {get, getNativeProject}, nativeEditCommand(true)}, nativeProjectRules()...)
 }
 
-func readManifest(c *cobra.Command, path string) (map[string]any, error) {
+func readManifestBytes(c *cobra.Command, path string) ([]byte, error) {
 	var data []byte
 	var err error
 	u, parseErr := url.ParseRequestURI(path)
@@ -83,6 +83,18 @@ func readManifest(c *cobra.Command, path string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return data, nil
+}
+
+func readManifest(c *cobra.Command, path string) (map[string]any, error) {
+	data, err := readManifestBytes(c, path)
+	if err != nil {
+		return nil, err
+	}
+	return parseManifest(data)
+}
+
+func parseManifest(data []byte) (map[string]any, error) {
 	b, err := yaml.YAMLToJSON(data)
 	if err != nil {
 		return nil, errors.New("invalid YAML or JSON manifest")

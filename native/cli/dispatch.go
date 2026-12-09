@@ -16,7 +16,20 @@ func addRemoteActions(root *cobra.Command, resolve endpointResolver) {
 	for _, group := range []struct {
 		name    string
 		actions []nativeAction
-	}{{"account", nativeAccounts()}, {"app", nativeApplications()}, {"app actions", nativeAppActions()}, {"gpg", nativeGPG()}, {"proj", nativeProjects()}} {
+	}{
+		{"account", nativeAccounts()},
+		{"cluster", nativeClusters()},
+		{"cert", nativeCertificates()},
+		{"app", nativeApplications()},
+		{"appset", nativeAppSets()},
+		{"app actions", nativeAppActions()},
+		{"gpg", nativeGPG()},
+		{"proj", nativeProjects()},
+		{"proj role", nativeProjectRoles()},
+		{"proj windows", nativeProjectWindows()},
+		{"repo", nativeRepositories(false)},
+		{"repocreds", nativeRepositories(true)},
+	} {
 		parent := root
 		for _, part := range strings.Fields(group.name) {
 			child, _, _ := parent.Find([]string{part})

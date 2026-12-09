@@ -36,7 +36,8 @@ func NewRoot() *cobra.Command {
 	root.PersistentFlags().StringSliceP("header", "H", nil, "Additional HTTP request headers")
 	root.PersistentFlags().Int("http-retry-max", 0, "Number of connection retries")
 	root.AddCommand(&cobra.Command{Use: "completion SHELL", Short: "Generate shell completion"})
-	root.AddCommand(NewProductGPGGroup())
+	root.AddCommand(NewProductGroup("appset", "Manage ApplicationSets"))
+	root.AddCommand(NewProductGroup("gpg", "Manage GPG keys used for signature verification"))
 	var store *productStore
 	var selected func() (string, error)
 	contextCmd := &cobra.Command{Use: "context [CONTEXT]", Aliases: []string{"ctx"}, Short: "Switch between contexts", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {

@@ -13,8 +13,8 @@ import (
 
 const gpgService = "/gpgkey.GPGKeyService/"
 
-func NewProductGPGGroup() *cobra.Command {
-	return &cobra.Command{Use: "gpg", Short: "Manage GPG keys used for signature verification", Run: func(c *cobra.Command, args []string) {
+func NewProductGroup(name, description string) *cobra.Command {
+	return &cobra.Command{Use: name, Short: description, Run: func(c *cobra.Command, args []string) {
 		c.HelpFunc()(c, args)
 		os.Exit(1)
 	}}

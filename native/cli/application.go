@@ -7,14 +7,16 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 )
 
 // Keep the original JSON for machine output, including fields introduced by a newer server.
 type applicationRow struct {
-	Metadata struct{ Name, Namespace string }
-	Spec     struct {
+	Metadata  struct{ Name, Namespace, ResourceVersion, UID string }
+	Operation *appOperation
+	Spec      struct {
 		Project        string
 		Source         appSource
 		Sources        []appSource
@@ -28,12 +30,33 @@ type applicationRow struct {
 		}
 	}
 	Status struct {
-		Sync, Health struct{ Status string }
-		Conditions   []struct{ Type string }
+		Sync       struct{ Status, Revision string }
+		Health     struct{ Status string }
+		Conditions []struct {
+			Type, Message      string
+			LastTransitionTime *time.Time
+		}
+		Resources      []appResourceStatus
+		OperationState *appOperationState
+		ReconciledAt   *time.Time
+		SourceHydrator struct {
+			CurrentOperation, LastSuccessfulOperation *struct {
+				Phase, DrySHA  string
+				SourceHydrator map[string]any
+			}
+		}
+		History []struct{ ID int64 }
 	}
 }
 
-type appSource struct{ RepoURL, Path, TargetRevision, TargetBranch string }
+type appSource struct {
+	RepoURL, Path, TargetRevision, TargetBranch, Ref, Name string
+	Helm                                                   *struct {
+		ValueFiles []string
+		Parameters []struct{ Name, Value string }
+	}
+	Kustomize *struct{ NamePrefix string }
+}
 
 func (a applicationRow) source() appSource {
 	if h := a.Spec.SourceHydrator; h != nil {
@@ -109,7 +132,9 @@ func nativeApplications() []nativeAction {
 	for _, cmd := range []*cobra.Command{patch, stop} {
 		cmd.Flags().StringP("app-namespace", "N", "", "Namespace of the application")
 	}
-	return append([]nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand()}, nativeResourceCommands()...)
+	actions := []nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand(), nativeAppGet(), nativeAppResources(), nativeAppWait(), nativeAppRollback(), nativeAppDelete()}
+	actions = append(actions, nativeAppEdits()...)
+	return append(actions, nativeResourceCommands()...)
 }
 
 func applicationQuery(cmd *cobra.Command, arg string) map[string]string {
@@ -183,17 +208,21 @@ func listApplications(cmd *cobra.Command, _ []string, p *profileAPI) error {
 		}
 		return nil
 	case "", "wide":
-		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-		header := "NAME\tCLUSTER\tNAMESPACE\tPROJECT\tSTATUS\tHEALTH\tSYNCPOLICY\tCONDITIONS"
-		if format == "wide" {
-			header += "\tREPO\tPATH\tTARGET"
-		}
-		fmt.Fprintln(w, header)
-		for _, a := range rows {
-			fmt.Fprintln(w, strings.Join(a.columns(format == "wide"), "\t"))
-		}
-		return w.Flush()
+		return writeApplicationRows(cmd, rows, format)
 	default:
 		return fmt.Errorf("unknown output format: %s", format)
 	}
+}
+
+func writeApplicationRows(cmd *cobra.Command, rows []applicationRow, format string) error {
+	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+	header := "NAME\tCLUSTER\tNAMESPACE\tPROJECT\tSTATUS\tHEALTH\tSYNCPOLICY\tCONDITIONS"
+	if format == "wide" {
+		header += "\tREPO\tPATH\tTARGET"
+	}
+	fmt.Fprintln(w, header)
+	for _, a := range rows {
+		fmt.Fprintln(w, strings.Join(a.columns(format == "wide"), "\t"))
+	}
+	return w.Flush()
 }

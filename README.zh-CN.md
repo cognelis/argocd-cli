@@ -4,6 +4,8 @@
 
 支持多 profile 的原生 Argo CD v3.5.0 客户端，随包提供英文 Agent Skill。官方命令直接在进程内运行，包括交互、流式和直连 Kubernetes 的操作。
 
+当前源码中的客户端直接向 Argo CD API 发送应用、ApplicationSet、仓库、项目、证书和集群请求。独立入口已实现部分官方命令，完整发行版仍为其余操作保留上游实现。
+
 ## 安装
 
 使用 Node.js 22.15 或更高版本从公共 npm 安装。小型 npm 包按系统和 CPU 从 GitHub Releases 下载一个原生包，并按包内固定的 SHA-256 校验。禁用安装脚本时会在首次运行时下载，之后可以离线使用。

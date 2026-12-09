@@ -4,6 +4,8 @@
 
 A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The executable runs the official commands in-process, including interactive, streaming and Kubernetes-direct operations.
 
+The development build sends application, ApplicationSet, repository, project, certificate and cluster requests directly to the Argo CD API. Its standalone entry point implements a growing subset of the official commands. The full distribution still includes upstream implementations for the remaining operations.
+
 ## Install
 
 Install from the public npm registry with Node.js 22.15 or newer. The small npm package downloads one matching native archive from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Subsequent commands work offline.

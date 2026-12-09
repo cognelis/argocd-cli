@@ -163,16 +163,19 @@ func (s productStore) info(name string) (productInfo, error) {
 	return item, nil
 }
 
-func productExpiry(token string) time.Time {
+// Claims are used for display and expiration hints. The server authenticates the token.
+func readTokenClaims(token string, out any) bool {
 	parts := strings.Split(token, ".")
-	if len(parts) == 3 {
-		b, _ := base64.RawURLEncoding.DecodeString(parts[1])
-		var claims struct {
-			Exp int64 `json:"exp"`
-		}
-		if json.Unmarshal(b, &claims) == nil && claims.Exp > 0 {
-			return time.Unix(claims.Exp, 0)
-		}
+	if len(parts) != 3 {
+		return false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(parts[1])
+	return err == nil && json.Unmarshal(b, out) == nil
+}
+func productExpiry(token string) time.Time {
+	var claims struct{ Exp int64 }
+	if readTokenClaims(token, &claims) && claims.Exp > 0 {
+		return time.Unix(claims.Exp, 0)
 	}
 	return time.Time{}
 }

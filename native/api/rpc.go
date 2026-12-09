@@ -105,6 +105,10 @@ func (c *Client) rpcRequest(protocol, method, token string, body any, serverStre
 		if err != nil {
 			return nil, nil, err
 		}
+		// A typed nil request (for example an empty query map) has no fields.
+		if string(data) == "null" {
+			data = []byte("{}")
+		}
 		if err := decodeRequest(data, msg); err != nil {
 			return nil, nil, errors.New("invalid RPC input")
 		}

@@ -18,9 +18,11 @@ import (
 	"time"
 
 	appapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/application"
+	setapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/applicationset"
 	gpgapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/gpgkey"
 	projectapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/project"
 	api "github.com/argoproj/argo-cd/v3/pkg/apiclient/session"
+	settingsapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/settings"
 	versionapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/version"
 	appv1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	"github.com/argoproj/argo-cd/v3/server/rbacpolicy"
@@ -47,12 +49,21 @@ import (
 // These spies receive the decoded requests through the official generated gateway.
 type productApps struct {
 	appapi.UnimplementedApplicationServiceServer
-	t                                                *testing.T
-	patches, stops, resourceUpdates, resourceDeletes atomic.Int32
-	actionAttempts, oldActions                       atomic.Int32
+	t                                                                *testing.T
+	patches, stops, resourceUpdates, resourceDeletes                 atomic.Int32
+	actionAttempts, oldActions                                       atomic.Int32
+	rollbacks, deletions, reconnects, refreshes, editSpecs, approved atomic.Int32
 }
 
 func (s *productApps) Get(_ context.Context, req *appapi.ApplicationQuery) (*appv1.Application, error) {
+	if strings.HasPrefix(req.GetName(), "life-") {
+		require.Equal(s.t, "ns", req.GetAppNamespace())
+		return s.lifecycleApp(req), nil
+	}
+	if req.GetName() == "read-app" {
+		require.Equal(s.t, "ns", req.GetAppNamespace())
+		return productReadApp(), nil
+	}
 	require.Equal(s.t, "demo", req.GetName())
 	require.Equal(s.t, "ns", req.GetAppNamespace())
 	return &appv1.Application{ObjectMeta: meta.ObjectMeta{Name: req.GetName(), Namespace: req.GetAppNamespace()}, Status: appv1.ApplicationStatus{History: appv1.RevisionHistories{
@@ -83,6 +94,10 @@ func (s *productApps) PodLogs(q *appapi.ApplicationPodLogsQuery, stream appapi.A
 }
 
 func (s *productApps) List(_ context.Context, q *appapi.ApplicationQuery) (*appv1.ApplicationList, error) {
+	if q.GetSelector() == "for=deletion" {
+		require.Equal(s.t, "ns", q.GetAppNamespace())
+		return &appv1.ApplicationList{Items: []appv1.Application{{ObjectMeta: meta.ObjectMeta{Name: "life-delete-selector", Namespace: "ns"}}}}, nil
+	}
 	require.Equal(s.t, "team=demo", q.GetSelector())
 	require.Equal(s.t, "ns", q.GetAppNamespace())
 	return &appv1.ApplicationList{Items: []appv1.Application{{ObjectMeta: meta.ObjectMeta{
@@ -103,6 +118,10 @@ func (s *productApps) Patch(_ context.Context, req *appapi.ApplicationPatchReque
 
 func (s *productApps) ResourceTree(_ context.Context, q *appapi.ResourcesQuery) (*appv1.ApplicationTree, error) {
 	require.Equal(s.t, "ns", q.GetAppNamespace())
+	if q.GetApplicationName() == "read-app" {
+		require.Contains(s.t, []string{"", "ops"}, q.GetProject())
+		return productReadTree(), nil
+	}
 	require.Equal(s.t, "demo", q.GetApplicationName())
 	return &appv1.ApplicationTree{Nodes: []appv1.ResourceNode{{ResourceRef: appv1.ResourceRef{Group: "apps", Kind: "Deployment", Version: "v1", Namespace: "workloads", Name: "worker"}}}}, nil
 }
@@ -172,11 +191,21 @@ func (s *productApps) TerminateOperation(_ context.Context, req *appapi.Operatio
 
 type productProjects struct {
 	projectapi.UnimplementedProjectServiceServer
-	t                                    *testing.T
-	calls, updates, deletes, ruleUpdates atomic.Int32
+	t                                                        *testing.T
+	calls, updates, deletes, ruleUpdates                     atomic.Int32
+	roleUpdates, createdTokens, deletedTokens, windowUpdates atomic.Int32
 }
 
 func (s *productProjects) Get(_ context.Context, q *projectapi.ProjectQuery) (*appv1.AppProject, error) {
+	if q.Name == "windows" {
+		return productWindowProject(), nil
+	}
+	if q.Name == "roles" {
+		return productRoleProject(), nil
+	}
+	if q.Name == "dest-rules" {
+		return &appv1.AppProject{ObjectMeta: meta.ObjectMeta{Name: q.Name, ResourceVersion: "60"}, Spec: appv1.AppProjectSpec{Destinations: []appv1.ApplicationDestination{{Server: "https://old.invalid", Namespace: "ns"}}, OrphanedResources: &appv1.OrphanedResourcesMonitorSettings{Warn: new(false), Ignore: []appv1.OrphanedResourceKey{{Kind: "Service", Name: "old"}}}, DestinationServiceAccounts: []appv1.ApplicationDestinationServiceAccount{{Server: "https://old.invalid", Namespace: "ns", DefaultServiceAccount: "ops:old"}}}}, nil
+	}
 	if q.Name == "rules" {
 		return &appv1.AppProject{ObjectMeta: meta.ObjectMeta{Name: q.Name, ResourceVersion: "59"}, Spec: appv1.AppProjectSpec{SourceRepos: []string{"https://example.invalid/one.git"}, SourceNamespaces: []string{"build"}}}, nil
 	}
@@ -191,6 +220,37 @@ func (s *productProjects) List(ctx context.Context, _ *projectapi.ProjectQuery) 
 	return &appv1.AppProjectList{Items: []appv1.AppProject{*p}}, nil
 }
 func (s *productProjects) Update(_ context.Context, q *projectapi.ProjectUpdateRequest) (*appv1.AppProject, error) {
+	if q.Project.Name == "edit-proj" {
+		require.Equal(s.t, "edited", q.Project.Spec.Description)
+		require.Equal(s.t, "47", q.Project.ResourceVersion)
+		return q.Project, nil
+	}
+	if q.Project.Name == "windows" {
+		s.checkWindowUpdate(q.Project)
+		return q.Project, nil
+	}
+	if q.Project.Name == "roles" {
+		s.checkRoleUpdate(q.Project)
+		return q.Project, nil
+	}
+	if q.Project.Name == "dest-rules" {
+		require.Equal(s.t, "60", q.Project.ResourceVersion)
+		spec := q.Project.Spec
+		switch {
+		case len(spec.Destinations) == 2:
+			require.Equal(s.t, "cluster", spec.Destinations[1].Name)
+		case len(spec.DestinationServiceAccounts) == 2:
+			require.Equal(s.t, "ops:new", spec.DestinationServiceAccounts[1].DefaultServiceAccount)
+		case len(spec.OrphanedResources.Ignore) == 2:
+			require.Equal(s.t, "new-*", spec.OrphanedResources.Ignore[1].Name)
+		default:
+			require.True(s.t, len(spec.Destinations) == 0 || len(spec.OrphanedResources.Ignore) == 0 || len(spec.DestinationServiceAccounts) == 0)
+		}
+		require.NotNil(s.t, spec.OrphanedResources.Warn)
+		require.False(s.t, *spec.OrphanedResources.Warn)
+		s.ruleUpdates.Add(1)
+		return q.Project, nil
+	}
 	if q.Project.Name == "rules" {
 		require.Equal(s.t, "59", q.Project.ResourceVersion)
 		spec := q.Project.Spec
@@ -298,6 +358,14 @@ func TestProductBinaryLogin(t *testing.T) {
 	keys := &productKeys{t: t}
 	gpgapi.RegisterGPGKeyServiceServer(rpc, keys)
 	require.NoError(t, gpgapi.RegisterGPGKeyServiceHandlerServer(t.Context(), gateway, keys))
+	settingsAPI := &productReadSettings{}
+	settingsapi.RegisterSettingsServiceServer(rpc, settingsAPI)
+	require.NoError(t, settingsapi.RegisterSettingsServiceHandlerServer(t.Context(), gateway, settingsAPI))
+	repos := productRegisterRepos(t, rpc, gateway)
+	clusters := productRegisterClusters(t, rpc, gateway)
+	certs := productRegisterCerts(t, rpc, gateway)
+	sets := &productSets{t: t}
+	setapi.RegisterApplicationSetServiceServer(rpc, sets)
 	appapi.RegisterApplicationServiceServer(rpc, apps)
 	projectapi.RegisterProjectServiceServer(rpc, projects)
 	// grpc-gateway's in-process registration handles unary RPCs only.
@@ -308,6 +376,7 @@ func TestProductBinaryLogin(t *testing.T) {
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return localRPC.DialContext(ctx) }))
 	require.NoError(t, err)
 	defer channel.Close()
+	require.NoError(t, setapi.RegisterApplicationSetServiceHandler(t.Context(), gateway, channel))
 	require.NoError(t, appapi.RegisterApplicationServiceHandler(t.Context(), gateway, channel))
 	require.NoError(t, projectapi.RegisterProjectServiceHandlerServer(t.Context(), gateway, projects))
 	var restOnly, webOnly atomic.Bool
@@ -318,6 +387,9 @@ func TestProductBinaryLogin(t *testing.T) {
 				if claims, _, err := mgr.Parse(value); err == nil {
 					ctx = context.WithValue(ctx, "claims", claims)
 				}
+			}
+			if r.URL.RawPath != "" && (strings.HasPrefix(r.URL.Path, "/api/v1/repositories/") || strings.HasPrefix(r.URL.Path, "/api/v1/repocreds/") || strings.HasPrefix(r.URL.Path, "/api/v1/clusters/")) {
+				r.URL.Path = r.URL.RawPath
 			}
 			gateway.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -471,12 +543,25 @@ func TestProductBinaryLogin(t *testing.T) {
 		webOnly.Store(ingress == "gRPC-Web")
 		for _, binary := range []string{slim, bin} {
 			check := func(args ...string) string {
+				t.Helper()
 				return runBinary(binary, true, "", append([]string{"--profile", "b"}, args...)...)
 			}
 			if ingress == "gRPC-Web" {
 				diagnostics := check("--loglevel", "debug", "--logformat", "text", "version", "--upstream", "--short")
 				require.Equal(t, 1, strings.Count(diagnostics, "Connected using gRPC-Web"))
 			}
+			productTestAppSets(t, check)
+			productTestAppReads(t, check)
+			fail := func(args ...string) string {
+				return runBinary(binary, false, "", append([]string{"--profile", "b"}, args...)...)
+			}
+			productTestAppLifecycle(t, check, fail)
+			productTestRepos(t, check, fail)
+			productTestRoles(t, check, fail)
+			productTestWindows(t, check, fail)
+			productTestClusters(t, check, fail)
+			productTestEdits(t, check, fail)
+			productTestCerts(t, check, fail, serv.Certificate().Raw)
 			var versionInfo struct{ Client, Server map[string]string }
 			require.NoError(t, json.Unmarshal([]byte(check("version", "--upstream", "--short", "-o", "json")), &versionInfo))
 			require.NotEmpty(t, versionInfo.Client["argocd"])
@@ -523,9 +608,34 @@ func TestProductBinaryLogin(t *testing.T) {
 			require.Contains(t, check("proj", "add-source", "rules", "https://EXAMPLE.invalid/one"), "already allowed")
 			require.Empty(t, check("proj", "add-source", "rules", "another"))
 			require.Empty(t, check("proj", "remove-source-namespace", "rules", "build"))
+			require.Empty(t, check("proj", "add-destination", "dest-rules", "cluster", "ns", "--name"))
+			require.Empty(t, check("proj", "remove-destination", "dest-rules", "https://old.invalid", "ns"))
+			require.Empty(t, check("proj", "add-destination-service-account", "dest-rules", "https://old.invalid", "ns", "new", "--service-account-namespace", "ops"))
+			require.Empty(t, check("proj", "remove-destination-service-account", "dest-rules", "https://old.invalid", "ns", "ops:old"))
+			require.Empty(t, check("proj", "add-orphaned-ignore", "dest-rules", "", "Service", "--name", "new-*"))
+			require.Empty(t, check("proj", "remove-orphaned-ignore", "dest-rules", "", "Service", "--name", "old"))
 			require.Equal(t, "", check("proj", "delete", "demo"))
 		}
 	}
+	require.EqualValues(t, 12, certs.created.Load())
+	require.EqualValues(t, 6, certs.deleted.Load())
+	require.EqualValues(t, 6, clusters.updated.Load())
+	require.EqualValues(t, 6, clusters.rotated.Load())
+	require.EqualValues(t, 12, repos.creates.Load())
+	require.EqualValues(t, 6, repos.checks.Load())
+	require.EqualValues(t, 6, repos.templates.Load())
+	require.EqualValues(t, 6, repos.deletes.Load())
+	require.EqualValues(t, 6, repos.templateDeletes.Load())
+	require.EqualValues(t, 6, sets.creates.Load())
+	require.EqualValues(t, 12, sets.previews.Load())
+	require.EqualValues(t, 6, sets.deletes.Load())
+	require.EqualValues(t, 12, sets.watches.Load())
+	require.EqualValues(t, 12, apps.rollbacks.Load())
+	require.EqualValues(t, 12, apps.deletions.Load())
+	require.EqualValues(t, 12, apps.reconnects.Load())
+	require.EqualValues(t, 6, apps.refreshes.Load())
+	require.EqualValues(t, 12, apps.editSpecs.Load())
+	require.EqualValues(t, 6, apps.approved.Load())
 	require.EqualValues(t, 6, apps.patches.Load())
 	require.EqualValues(t, 6, apps.stops.Load())
 	require.EqualValues(t, 18, apps.actionAttempts.Load())
@@ -536,6 +646,10 @@ func TestProductBinaryLogin(t *testing.T) {
 	require.EqualValues(t, 6, keys.removed.Load())
 	require.EqualValues(t, 7, projects.calls.Load())
 	require.EqualValues(t, 6, projects.updates.Load())
-	require.EqualValues(t, 24, projects.ruleUpdates.Load())
+	require.EqualValues(t, 60, projects.ruleUpdates.Load())
+	require.EqualValues(t, 42, projects.windowUpdates.Load())
+	require.EqualValues(t, 36, projects.roleUpdates.Load())
+	require.EqualValues(t, 6, projects.createdTokens.Load())
+	require.EqualValues(t, 6, projects.deletedTokens.Load())
 	require.EqualValues(t, 6, projects.deletes.Load())
 }

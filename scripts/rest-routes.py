@@ -30,6 +30,9 @@ def extract(source):
                 if body:
                     row["body"] = body[1]
                 query = [p["name"] for p in op.get("parameters", []) if p["in"] == "query"]
+                # The gateway accepts the same ClusterQuery on these bodyless POSTs as on Get.
+                if req == "ClusterQuery" and verb == "post" and not body and not query:
+                    query = [p["name"] for p in spec["paths"]["/api/v1/clusters/{id.value}"]["get"]["parameters"] if p["in"] == "query"]
                 if query:
                     row["query"] = query
                 if "stream " in req:

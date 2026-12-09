@@ -20,7 +20,7 @@ func TestGeneratedGatewayBindings(t *testing.T) {
 			t.Error("missing profile identity")
 		}
 		switch r.URL.EscapedPath() {
-		case "/argo/api/v1/repositories/https:%2F%2Fgit.invalid%2Fa%2Bb.git":
+		case "/argo/api/v1/repositories/https%3A%2F%2Fgit.invalid%2Fa%2Bb.git":
 			if r.Method != "GET" || r.URL.Query().Get("forceRefresh") != "true" {
 				t.Error("bad repository query")
 			}
@@ -64,6 +64,12 @@ func TestGeneratedGatewayBindings(t *testing.T) {
 		m = map[string]any{"name": name}
 		if err := c.InvokeREST(t.Context(), "/application.ApplicationService/Delete", token, m, &struct{}{}); !errors.Is(err, ErrUseRPC) {
 			t.Fatal("unsafe path")
+		}
+	}
+	for _, field := range []string{"password", "bearerToken", "sshPrivateKey", "tlsClientCertKey", "gcpServiceAccountKey", "proxy", "azureServicePrincipalClientSecret"} {
+		req := map[string]any{"repo": "https://git.invalid/demo", "project": "demo", field: token}
+		if err := c.InvokeREST(t.Context(), "/repository.RepositoryService/ValidateAccess", token, req, nil); !errors.Is(err, ErrUseRPC) {
+			t.Errorf("sensitive query field %q accepted", field)
 		}
 	}
 	if calls.Load() != 3 {

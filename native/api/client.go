@@ -116,6 +116,15 @@ func NewGateway(address, root string, plaintext bool, tlsConfig *tls.Config, hea
 	return c, nil
 }
 
+// Address is the configured API endpoint, without credentials or query parameters.
+func (c *Client) Address() string {
+	base := c.base
+	if base.Scheme == "https" && base.Port() == "443" {
+		base.Host = strings.TrimSuffix(base.Host, ":443")
+	}
+	return base.String()
+}
+
 func (c *Client) Close() {
 	c.http.CloseIdleConnections()
 	if c.h2c != nil {

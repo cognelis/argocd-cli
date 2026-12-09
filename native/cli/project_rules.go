@@ -28,6 +28,18 @@ func nativeProjectRules() []nativeAction {
 		}
 	}
 	for _, operation := range []string{"add", "remove"} {
+		for _, use := range []string{"destination PROJECT SERVER/NAME NAMESPACE", "destination-service-account PROJECT SERVER NAMESPACE SERVICE_ACCOUNT", "orphaned-ignore PROJECT GROUP KIND"} {
+			cmd := &cobra.Command{Use: operation + "-" + use, Short: "Update project destinations and orphan monitoring", Args: cobra.ExactArgs(len(strings.Fields(use)) - 1)}
+			switch cmd.Name() {
+			case "add-destination":
+				cmd.Flags().Bool("name", false, "Identify the cluster by name")
+			case "add-destination-service-account":
+				cmd.Flags().String("service-account-namespace", "", "Namespace of the service account")
+			case "add-orphaned-ignore", "remove-orphaned-ignore":
+				cmd.Flags().String("name", "", "Resource name pattern")
+			}
+			actions = append(actions, nativeAction{cmd, updateProjectRule})
+		}
 		for _, use := range []string{"source PROJECT URL", "source-namespace PROJECT NAMESPACE"} {
 			cmd := &cobra.Command{Use: operation + "-" + use, Short: "Update the project's allowed sources", Args: cobra.ExactArgs(2)}
 			actions = append(actions, nativeAction{cmd, updateProjectRule})
@@ -47,6 +59,9 @@ func updateProjectRule(c *cobra.Command, args []string, p *profileAPI) error {
 	if strings.HasSuffix(c.Name(), "-resource") {
 		message, err = changeResourceRule(c, args, spec)
 		changed = message != ""
+	} else if strings.Contains(c.Name(), "destination") || strings.HasSuffix(c.Name(), "-orphaned-ignore") {
+		err = changeDestinationRule(c, args, spec)
+		changed = err == nil
 	} else {
 		changed, err = changeSourceRule(c, args[1], spec)
 	}
@@ -188,4 +203,76 @@ func changeSourceRule(c *cobra.Command, value string, spec map[string]any) (bool
 		fmt.Fprintf(c.OutOrStdout(), "Source repository '%s' does not exist in project\n", value)
 	}
 	return false, nil
+}
+
+func changeDestinationRule(c *cobra.Command, args []string, spec map[string]any) error {
+	add := strings.HasPrefix(c.Name(), "add-")
+	key := "destinations"
+	target := map[string]any{"namespace": args[2], "server": args[1]}
+	switch {
+	case strings.HasSuffix(c.Name(), "orphaned-ignore"):
+		if spec["orphanedResources"] == nil {
+			spec["orphanedResources"] = map[string]any{}
+		}
+		nested, ok := spec["orphanedResources"].(map[string]any)
+		if !ok {
+			return errors.New("invalid project orphanedResources")
+		}
+		spec = nested
+		name, _ := c.Flags().GetString("name")
+		key = "ignore"
+		target = map[string]any{"group": args[1], "kind": args[2], "name": name}
+	case strings.HasSuffix(c.Name(), "service-account"):
+		key = "destinationServiceAccounts"
+		account := args[3]
+		if add {
+			ns, _ := c.Flags().GetString("service-account-namespace")
+			if strings.Contains(ns, "*") || strings.Contains(account, "*") {
+				return errors.New("a destination service account cannot contain wildcards")
+			}
+			if ns != "" {
+				account = ns + ":" + account
+			}
+		}
+		target["defaultServiceAccount"] = account
+	default:
+		if named, _ := c.Flags().GetBool("name"); named {
+			delete(target, "server")
+			target["name"] = args[1]
+		}
+	}
+	items, err := ruleEntries(spec, key)
+	if err != nil {
+		return err
+	}
+	matches := func(raw any) bool {
+		item, ok := raw.(map[string]any)
+		if !ok {
+			return false
+		}
+		for k, v := range target {
+			value, _ := item[k].(string)
+			if value != v {
+				return false
+			}
+		}
+		return true
+	}
+	i := slices.IndexFunc(items, matches)
+	if add {
+		if i >= 0 {
+			return fmt.Errorf("specified entry is already defined in project %s", key)
+		}
+		spec[key] = append(items, target)
+	} else {
+		if i < 0 {
+			return fmt.Errorf("specified entry does not exist in project %s", key)
+		}
+		if key == "destinationServiceAccounts" {
+			spec[key] = slices.DeleteFunc(items, matches)
+		} else {
+			spec[key] = slices.Delete(items, i, i+1)
+		}
+	}
+	return nil
 }

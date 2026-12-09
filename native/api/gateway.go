@@ -69,8 +69,17 @@ func bindPath(template string, m map[string]any) (string, bool) {
 		}
 		key := strings.TrimSuffix(strings.TrimPrefix(part, "{"), "}")
 		key, wildcard := strings.CutSuffix(key, "=**")
-		s, ok := field(m, key).(string)
-		if !ok || s == "" {
+		var s string
+		switch v := field(m, key).(type) {
+		case string:
+			s = v
+		case json.Number:
+			if _, err := v.Int64(); err != nil {
+				return "", false
+			}
+			s = v.String()
+		}
+		if s == "" {
 			return "", false
 		}
 		for _, segment := range strings.Split(s, "/") {
@@ -86,8 +95,8 @@ func bindPath(template string, m map[string]any) (string, bool) {
 			if v == "" || v == "." || v == ".." {
 				return "", false
 			}
-			// Some Argo CD handlers QueryUnescape a path segment after routing.
-			values[j] = strings.ReplaceAll(url.PathEscape(v), "+", "%2B")
+			// grpc-gateway treats a literal colon as a method verb. Argo also QueryUnescapes these segments.
+			values[j] = strings.ReplaceAll(strings.ReplaceAll(url.PathEscape(v), "+", "%2B"), ":", "%3A")
 		}
 		parts[i] = strings.Join(values, "/")
 	}
@@ -102,7 +111,7 @@ func queryValues(m map[string]any, keys []string) (url.Values, error) {
 			continue
 		}
 		k := strings.ToLower(key)
-		if strings.Contains(k, "password") || strings.Contains(k, "token") || strings.Contains(k, "secret") || strings.Contains(k, "privatekey") {
+		if strings.Contains(k, "password") || strings.Contains(k, "token") || strings.Contains(k, "secret") || strings.Contains(k, "privatekey") || k == "gcpserviceaccountkey" || k == "tlsclientcertkey" || k == "proxy" {
 			return nil, ErrUseRPC
 		}
 		values, ok := v.([]any)
