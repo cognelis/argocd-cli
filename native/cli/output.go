@@ -138,7 +138,7 @@ func productDoctor(cmd *cobra.Command, store productStore, profile string) error
 			info, err = store.info(profile)
 		}
 	}
-	if err == nil && (info.Status == "missing" || info.Status == "expired") {
+	if err == nil && !info.AutoRenew && (info.Status == "missing" || info.Status == "expired") {
 		err = fmt.Errorf("credential %s for %s", info.Status, info.Name)
 	}
 	data := map[string]any{"profile": info, "checked": "local-config", "ok": err == nil}

@@ -1,16 +1,22 @@
 ---
 name: argocd-cli
-description: Use for Argo CD application status, GitOps operations, project and cluster administration with the argocd-cli binary, especially when choosing among multiple saved environments or diagnosing session expiry.
+description: Use argocd-cli to identify what is deployed, preview and verify an Argo CD release, diagnose drift or unhealthy workloads, and select a rollback path. Also use it for Argo CD profiles, sessions, projects and cluster administration.
 ---
 
 # Operate Argo CD
 
-Run `argocd-cli profile list` to see local profile names, servers and expiry. Match the requested environment explicitly. Ask for the target if multiple profiles fit. Pass `--profile NAME` on each command so parallel tasks can use different environments. Reserve `profile use` for an explicit request to change the default.
+Match the requested environment to `argocd-cli profile list` and pass its `--profile` on remote commands. If the qualified Application is known, go directly to `app get`. Otherwise list Applications and match their project and `spec.destination` to the service's cluster and namespace. Add `--project` or `--cluster` when known. Ask for the target if several still fit. Reserve `profile use` for a requested default change.
 
-Use `argocd-cli --profile NAME app list -o json` to inspect applications and `argocd-cli --profile NAME app get APP -o json` for details. Check sync status, health and revision separately. Native command groups expose upstream help through `--help`. Use a write operation such as `app sync` only for a requested change to that application and environment.
+```sh
+argocd-cli --profile "$profile" app list -o json
+argocd-cli --profile "$profile" app get "$app" -o json
+```
 
-`auth status` describes the local credential. Use `argocd-cli --profile NAME auth check` to verify the remote identity. An expired interactive login can be renewed with `argocd-cli --profile NAME auth login` in the user's terminal. Keep passwords and tokens out of command arguments, chat and diagnostics. An explicit profile uses its own Argo CD config, including its current context.
+Use `application-namespace/name` to address the Application. A workload can have a different namespace from both the Application and its default destination. Take the workload namespace from the resource tree.
 
-For first-time setup, use `argocd-cli --profile NAME init --url https://cd.example.org` with an API token in the user’s terminal. For SSO, use `profile add NAME --url https://cd.example.org` and then `--profile NAME login cd.example.org --sso`.
+- **Which version is running?** Read the source target, the comparison in `status.sync` and the deployment in `status.operationState` or `status.history`. For a workload image, follow its [resource tree to the running containers](references/triage.md#identify-the-running-image) and report their image IDs.
+- **Preview, deploy, verify a merge or roll back.** Follow [release and rollback](references/releases.md). A preview ends with the diff. For a status-only request, read the controller's observations for the requested revision. Only run a change the user requested for that target.
+- **Explain drift, a failed sync or an unhealthy service.** Follow [application triage](references/triage.md) to choose evidence from comparison conditions, operation results or individual workloads.
+- **Connect an environment or diagnose login.** `auth status` reads the local session. `argocd-cli --profile "$profile" auth check` verifies the remote identity. See [profile credentials and recovery](references/profiles.md) for setup, SSO and storage. Keep tokens and passwords out of arguments, chat and diagnostics.
 
-Use `config set language en` or `config set language zh` for completion descriptions. Export redacted profile metadata with `profile list --out-file inventory.json`. See [profile credentials and recovery](references/profiles.md) for credential stores, migration and identity verification.
+For other native operations, use the relevant command's `--help`. In reports, name the profile and Application and give the observed revision and finding that answer the user's question.

@@ -45,20 +45,19 @@ class OfflineTests(unittest.TestCase):
                 build.prepare_ui(sources[2], cache)
                 self.assertEqual(run.call_count, 2)
 
-    def test_overlay_fail_closed_and_scope(self):
+    def test_distribution_uses_product_entrypoint(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cmd/argocd/commands"
             path.mkdir(parents=True)
-            root = path / "root.go"
-            tail = "func Another() {}\n"
-            root.write_text("func NewCommand() *cobra.Command {\n\treturn command\n}\n" + tail)
+            client = Path(tmp) / "pkg/apiclient"
+            client.mkdir(parents=True)
             build.extend(Path(tmp))
-            self.assertIn("addProfileCommands(command, &clientOpts)",root.read_text())
-            self.assertTrue(root.read_text().endswith(tail))
-            self.assertEqual((path / "product_skill/SKILL.md").read_bytes(),(ROOT/"skills/argocd-cli/SKILL.md").read_bytes())
-            root.write_text("func NewCommand() *cobra.Command {\n\treturn next\n}\n")
-            with self.assertRaises(RuntimeError):
-                build.extend(Path(tmp))
+            self.assertEqual((client / "product_endpoint.go").read_bytes(), (ROOT / "extension/apiclient/endpoint.go").read_bytes())
+            self.assertEqual((path / "completion.tsv").read_bytes(), (ROOT / "native/cli/completion.tsv").read_bytes())
+            self.assertFalse((path / "product_shared_standalone.go").exists())
+        entry = (ROOT / "extension/entrypoint/main.go").read_text()
+        self.assertIn("root = newRoot()", entry)
+        self.assertNotIn("cli.NewCommand()", entry)
 
     @unittest.skipUnless(shutil.which("argocd"),"official reference executable required")
     def test_reference_relogin_target(self):
@@ -79,4 +78,4 @@ class OfflineTests(unittest.TestCase):
         manifests = [ROOT / d / "plugin.json" for d in (".codex-plugin",".claude-plugin")]
         versions = [json.loads(p.read_text())["version"] for p in manifests]
         self.assertEqual(versions,[versions[0]]*2)
-        self.assertIn(f'const productVersion = "{versions[0]}"',(ROOT/"extension/commands.go").read_text())
+        self.assertIn(f'const productVersion = "{versions[0]}"',(ROOT/"native/cli/commands.go").read_text())

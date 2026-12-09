@@ -1,355 +1,72 @@
 package commands
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
-	"sort"
-	"strings"
-
+	argocdclient "github.com/argoproj/argo-cd/v3/pkg/apiclient"
 	"github.com/argoproj/argo-cd/v3/util/localconfig"
-	"github.com/gofrs/flock"
-	"github.com/google/uuid"
-	"github.com/zalando/go-keyring"
 	"sigs.k8s.io/yaml"
+	"sync"
 )
 
-// Configs written before credential stores were introduced use the "config" file.
-type productRef struct {
-	Name    string `json:"name"`
-	Backend string `json:"backend"`
-	ID      string `json:"id"`
-}
-type productSelection struct {
-	Current  string                `json:"current"`
-	Language string                `json:"language,omitempty"`
-	Backend  string                `json:"credentialStore,omitempty"`
-	Profiles map[string]productRef `json:"profiles"`
-	Pending  []productRef          `json:"pendingCleanup,omitempty"`
+type productSavedConfig struct {
+	localconfig.LocalConfig
+	Login *productLogin `json:"password-login,omitempty"`
 }
 
-func (s productStore) state() (productSelection, error) {
-	var st productSelection
-	b, err := os.ReadFile(s.Path)
-	if err == nil {
-		if err = json.Unmarshal(b, &st); err != nil {
-			return st, errors.New("invalid profile registry")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return st, err
-	}
-	if st.Backend == "" {
-		st.Backend = "keychain"
-	}
-	if st.Language == "" {
-		st.Language = "en"
-	}
-	if st.Profiles == nil {
-		st.Profiles = map[string]productRef{}
-		dirs, err := os.ReadDir(s.dir())
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return st, err
-		}
-		for _, d := range dirs {
-			if !d.IsDir() || strings.HasPrefix(d.Name(), ".") {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(s.dir(), d.Name(), "name"))
-			if err != nil {
-				return st, err
-			}
-			name := string(b)
-			path, err := s.profile(name)
-			if err != nil || filepath.Base(filepath.Dir(path)) != d.Name() {
-				return st, errors.New("invalid saved profile directory")
-			}
-			st.Profiles[name] = productRef{name, "file", "config"}
-		}
-	}
-	return st, nil
-}
-func (s productStore) current() (string, error) { st, err := s.state(); return st.Current, err }
-func (st productSelection) names() []string {
-	names := make([]string, 0, len(st.Profiles))
-	for n := range st.Profiles {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	return names
-}
-func (s productStore) save(st *productSelection) error {
-	b, err := json.Marshal(st)
-	if err != nil {
-		return err
-	}
-	return productWrite(s.Path, b)
-}
-func (s productStore) locked(f func(*productSelection) error) error {
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0700); err != nil {
-		return err
-	}
-	lock := flock.New(s.Path+".lock", flock.SetPermissions(0600))
-	if err := lock.Lock(); err != nil {
-		return err
-	}
-	defer lock.Unlock()
-	st, err := s.state()
-	if err != nil {
-		return err
-	}
-	return f(&st)
-}
-func (s productStore) use(name string) error {
-	return s.locked(func(st *productSelection) error {
-		if _, ok := st.Profiles[name]; name != "" && !ok {
-			return fmt.Errorf("unknown profile %q", name)
-		}
-		st.Current = name
-		return s.save(st)
-	})
-}
-func (s productStore) location(r productRef) (string, error) {
-	p, err := s.profile(r.Name)
-	if err != nil {
-		return "", err
-	}
-	if r.ID != "config" {
-		if _, err := uuid.Parse(r.ID); err != nil {
-			return "", errors.New("invalid credential reference")
-		}
-	}
-	switch r.Backend {
-	case "file":
-		return filepath.Join(filepath.Dir(p), r.ID), nil
-	case "keychain":
-		abs, err := filepath.Abs(s.Path)
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%x/%s", sha256.Sum256([]byte(abs)), r.ID), nil
-	}
-	return "", errors.New("invalid credential store")
-}
-
-const productService = "argocd-cli"
-
-var productSetSecret = keyring.Set
-var productGetSecret = keyring.Get
-var productDeleteSecret = keyring.Delete
-
-func (s productStore) load(r productRef) ([]byte, error) {
-	p, err := s.location(r)
-	if err != nil {
-		return nil, err
-	}
-	if r.Backend == "keychain" {
-		v, err := productGetSecret(productService, p)
-		return []byte(v), err
-	}
-	info, err := os.Lstat(p)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
-		return nil, errors.New("expected a private regular profile file")
-	}
-	return os.ReadFile(p)
-}
-func (s productStore) erase(r productRef) error {
-	p, err := s.location(r)
-	if err != nil {
-		return err
-	}
-	if r.Backend == "file" {
-		err = os.Remove(p)
-	} else {
-		err = productDeleteSecret(productService, p)
-	}
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, keyring.ErrNotFound) {
-		return nil
-	}
-	return err
-}
-func (s productStore) stage(name, backend string, b []byte) (productRef, error) {
-	r := productRef{name, backend, uuid.NewString()}
-	p, err := s.location(r)
-	if err != nil {
-		return r, err
-	}
-	if backend == "keychain" {
-		err = productSetSecret(productService, p, string(b))
-	} else {
-		err = productWrite(p, b)
-	}
-	if err != nil {
-		return r, err
-	}
-	v, err := s.load(r)
-	if err != nil || !bytes.Equal(v, b) {
-		return r, errors.Join(errors.New("credential read-back failed"), s.erase(r))
-	}
-	return r, nil
-}
-func (s productStore) cleanup(st *productSelection) error {
-	if len(st.Pending) == 0 {
-		return nil
-	}
-	var pending []productRef
-	for _, r := range st.Pending {
-		if err := s.erase(r); err != nil {
-			pending = append(pending, r)
-		}
-	}
-	st.Pending = pending
-	if err := s.save(st); err != nil {
-		return err
-	}
-	if len(pending) > 0 {
-		return errors.New("credential cleanup pending; retry config set credential-store with --migrate")
-	}
-	return nil
-}
-
-// Publish all verified copies in one registry replacement before deleting any source.
-func (s productStore) commit(st *productSelection, staged []productRef) error {
-	if err := s.save(st); err != nil {
-		return errors.Join(err, s.discard(staged))
-	}
-	return s.cleanup(st)
-}
-func (s productStore) discard(staged []productRef) error {
-	var err error
-	for _, r := range staged {
-		err = errors.Join(err, s.erase(r))
-	}
-	return err
-}
-func (s productStore) migrate(backend string, migrate bool) (int, error) {
-	moved := 0
-	err := s.locked(func(st *productSelection) error {
-		var staged []productRef
-		st.Backend = backend
-		if migrate {
-			for _, name := range st.names() {
-				old := st.Profiles[name]
-				if old.Backend == backend {
-					continue
-				}
-				b, err := s.load(old)
-				if err != nil {
-					return errors.Join(err, s.discard(staged))
-				}
-				next, err := s.stage(name, backend, b)
-				if err != nil {
-					return errors.Join(err, s.discard(staged))
-				}
-				staged = append(staged, next)
-				st.Pending = append(st.Pending, old)
-				st.Profiles[name] = next
-			}
-		}
-		moved = len(staged)
-		return s.commit(st, staged)
-	})
-	return moved, err
-}
-func (s productStore) read(name string) (productRef, []byte, error) {
-	var r productRef
-	var data []byte
-	err := s.locked(func(st *productSelection) error {
-		var ok bool
-		r, ok = st.Profiles[name]
-		if !ok || r.Name != name {
-			return fmt.Errorf("unknown profile %q", name)
-		}
-		var err error
-		data, err = s.load(r)
-		return err
-	})
-	return r, data, err
-}
-func (s productStore) put(name string, cfg any, previous *productRef, activate bool, lang string) error {
-	if _, err := s.profile(name); err != nil {
-		return err
-	}
-	b, err := yaml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return s.locked(func(st *productSelection) error {
-		old, ok := st.Profiles[name]
-		backend := st.Backend
-		if previous == nil && ok {
-			return fmt.Errorf("profile %q already exists", name)
-		}
-		if previous != nil {
-			if !ok || old != *previous {
-				return errors.New("profile changed; retry")
-			}
-			backend = old.Backend
-			st.Pending = append(st.Pending, old)
-		}
-		next, err := s.stage(name, backend, b)
-		if err != nil {
-			return err
-		}
-		st.Profiles[name] = next
-		if activate {
-			st.Current = name
-		}
-		if lang != "" {
-			st.Language = lang
-		}
-		return s.commit(st, []productRef{next})
-	})
-}
-func (s productStore) add(name string, cfg productNative) error {
-	return s.put(name, cfg, nil, false, "")
-}
-func (s productStore) remove(name string) error {
-	return s.locked(func(st *productSelection) error {
-		r, ok := st.Profiles[name]
-		if !ok {
-			return fmt.Errorf("unknown profile %q", name)
-		}
-		delete(st.Profiles, name)
-		if st.Current == name {
-			st.Current = ""
-		}
-		st.Pending = append(st.Pending, r)
-		return s.commit(st, nil)
-	})
-}
-func (s productStore) bindNative(name string) error {
+func (s productStore) bindNative(name string, nativeAuth bool, opts *argocdclient.ClientOptions, renew func() error) error {
 	path, err := s.profile(name)
 	if err != nil {
 		return err
 	}
 	var revision productRef
+	var saved *productLogin
+	var current *localconfig.Context
+	var mu sync.Mutex
 	localconfig.ProfilePath = path
 	localconfig.ProfileRead = func() (*localconfig.LocalConfig, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		ref, b, err := s.read(name)
 		if err != nil {
 			return nil, err
 		}
-		var cfg localconfig.LocalConfig
+		var cfg productSavedConfig
 		if err := yaml.Unmarshal(b, &cfg); err != nil {
 			return nil, errors.New("invalid profile configuration")
 		}
-		if err := localconfig.ValidateLocalConfig(cfg); err != nil {
+		if err := localconfig.ValidateLocalConfig(cfg.LocalConfig); err != nil {
 			return nil, err
 		}
+		saved = cfg.Login
+		if saved != nil && !nativeAuth {
+			current, err = cfg.ResolveContext(cfg.CurrentContext)
+			if err != nil {
+				return nil, err
+			}
+		}
 		revision = ref
-		return &cfg, nil
+		return &cfg.LocalConfig, nil
 	}
 	localconfig.ProfileWrite = func(cfg localconfig.LocalConfig) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if saved != nil && !nativeAuth {
+			next, err := cfg.ResolveContext(cfg.CurrentContext)
+			if err == nil && *next == *current {
+				return s.put(name, productSavedConfig{cfg, saved}, &revision, false, "")
+			}
+		}
 		return s.put(name, cfg, &revision, false, "")
 	}
 	_, err = localconfig.ProfileRead()
+	if err == nil && current != nil {
+		token := current.User.AuthToken
+		opts.BeforeConnect = func() error {
+			if productSessionDue(token) {
+				return renew()
+			}
+			return nil
+		}
+	}
 	return err
 }

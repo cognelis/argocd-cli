@@ -14,7 +14,7 @@ import (
 	"golang.org/x/term"
 )
 
-//go:embed product_completion.tsv
+//go:embed completion.tsv
 var productLexicon string
 
 func productConfigSet(store *productStore) *cobra.Command {

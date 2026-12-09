@@ -1,76 +1,204 @@
-diff --git a/cmd/main.go b/cmd/main.go
-index b138f39..f0b4fa8 100644
---- a/cmd/main.go
-+++ b/cmd/main.go
-@@ -84,11 +84,14 @@ func main() {
- 		command.SilenceUsage = true
- 	}
+--- a/pkg/apiclient/account/account.pb.go
++++ b/pkg/apiclient/account/account.pb.go
+@@ -855,10 +855,10 @@
+ }
  
--	err := command.Execute()
-+	executed, err := command.ExecuteC()
- 	// if an error is present, try to look for various scenarios
- 	// such as if the error is from the execution of a normal argocd command,
- 	// unknown command error or any other.
- 	if err != nil {
-+		if code := cli.ProductCommandError(executed, err); code != 0 {
-+			os.Exit(code)
-+		}
- 		errMsg, pluginErr := cli.NewDefaultPluginHandler().HandleCommandExecutionError(err, isArgocdCLI, os.Args)
- 		if pluginErr != nil {
- 			os.Stdout.WriteString(errMsg)
-diff --git a/pkg/apiclient/apiclient.go b/pkg/apiclient/apiclient.go
-index ceb8241..b66deab 100644
+ type accountServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewAccountServiceClient(cc *grpc.ClientConn) AccountServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewAccountServiceClient(cc grpc.ClientConnInterface) AccountServiceClient {
+ 	return &accountServiceClient{cc}
+ }
+ 
 --- a/pkg/apiclient/apiclient.go
 +++ b/pkg/apiclient/apiclient.go
-@@ -104,6 +104,7 @@ type Client interface {
+@@ -15,18 +15,15 @@
+ 	"sync"
+ 	"time"
+ 
++	productapi "github.com/cognelis/argocd-cli/native/api"
++	"github.com/cognelis/argocd-cli/native/grpcclient"
+ 	"github.com/coreos/go-oidc/v3/oidc"
+ 	"github.com/golang-jwt/jwt/v5"
+-	"github.com/golang/protobuf/ptypes/empty"
+-	grpc_retry "github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/retry"
+ 	"github.com/hashicorp/go-retryablehttp"
+ 	log "github.com/sirupsen/logrus"
+-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+ 	"golang.org/x/oauth2"
+ 	"google.golang.org/grpc"
+ 	"google.golang.org/grpc/codes"
+-	"google.golang.org/grpc/credentials"
+-	"google.golang.org/grpc/metadata"
+ 	"google.golang.org/grpc/status"
+ 	"k8s.io/client-go/tools/clientcmd"
+ 
+@@ -47,9 +44,7 @@
+ 	"github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
+ 	"github.com/argoproj/argo-cd/v3/util/argo"
+ 	"github.com/argoproj/argo-cd/v3/util/env"
+-	grpc_util "github.com/argoproj/argo-cd/v3/util/grpc"
+ 	http_util "github.com/argoproj/argo-cd/v3/util/http"
+-	utilio "github.com/argoproj/argo-cd/v3/util/io"
+ 	"github.com/argoproj/argo-cd/v3/util/kube"
+ 	"github.com/argoproj/argo-cd/v3/util/localconfig"
+ 	oidcutil "github.com/argoproj/argo-cd/v3/util/oidc"
+@@ -104,6 +99,10 @@
  
  // ClientOptions hold address, security, and other settings for the API client.
  type ClientOptions struct {
++	BeforeConnect        func() error
++	InMemoryConfig       *localconfig.LocalConfig
++	DisableRedirects     bool
 +	RequestContext       context.Context
  	ServerAddr           string
  	PlainText            bool
  	Insecure             bool
-@@ -132,6 +133,7 @@ type ClientOptions struct {
+@@ -132,6 +131,9 @@
  }
  
  type client struct {
++	httpRetries     int
++	gateway         *productapi.Client
 +	requestContext  context.Context
  	ServerAddr      string
  	PlainText       bool
  	Insecure        bool
-@@ -154,6 +156,10 @@ type client struct {
+@@ -154,9 +156,23 @@
  // NewClient creates a new API client from a set of config options.
  func NewClient(opts *ClientOptions) (Client, error) {
  	var c client
+-	localCfg, err := localconfig.ReadLocalConfig(opts.ConfigPath)
+-	if err != nil {
+-		return nil, err
++	c.httpRetries = opts.HttpRetryMax
++	if opts.BeforeConnect != nil {
++		if err := opts.BeforeConnect(); err != nil {
++			return nil, err
++		}
++	}
 +	c.requestContext = opts.RequestContext
 +	if c.requestContext == nil {
 +		c.requestContext = context.Background()
 +	}
- 	localCfg, err := localconfig.ReadLocalConfig(opts.ConfigPath)
- 	if err != nil {
- 		return nil, err
-@@ -290,14 +296,17 @@ func NewClient(opts *ClientOptions) (Client, error) {
- 		conn, versionIf, err := c.NewVersionClient()
- 		if err == nil {
- 			defer utilio.Close(conn)
--			_, err = versionIf.Version(context.Background(), &empty.Empty{})
-+			_, err = versionIf.Version(c.requestContext, &empty.Empty{})
- 		}
- 		if err != nil {
- 			c.GRPCWeb = true
--			conn, versionIf := c.NewVersionClientOrDie()
-+			conn, versionIf, dialErr := c.NewVersionClient()
-+			if dialErr != nil {
-+				return nil, dialErr
-+			}
- 			defer utilio.Close(conn)
++	var err error
++	localCfg := opts.InMemoryConfig
++	if localCfg == nil {
++		localCfg, err = localconfig.ReadLocalConfig(opts.ConfigPath)
++		if err != nil {
++			return nil, err
++		}
+ 	}
+ 	c.proxyMutex = &sync.Mutex{}
+ 	var ctxName string
+@@ -270,6 +286,9 @@
+ 	} else {
+ 		c.httpClient = &http.Client{}
+ 	}
++	if opts.DisableRedirects {
++		c.httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
++	}
  
+ 	if !c.PlainText {
+ 		tlsConfig, err := c.tlsConfig()
+@@ -280,38 +299,43 @@
+ 			TLSClientConfig: tlsConfig,
+ 		}
+ 	}
++	c.Headers = opts.Headers
+ 	if !c.GRPCWeb {
+-		if parts := strings.Split(c.ServerAddr, ":"); len(parts) == 1 {
+-			// If port is unspecified, assume the most likely port
+-			c.ServerAddr += ":443"
+-		}
+-		// test if we need to set it to true
+-		// if a call to grpc failed, then try again with GRPCWeb
+-		conn, versionIf, err := c.NewVersionClient()
+-		if err == nil {
+-			defer utilio.Close(conn)
+-			_, err = versionIf.Version(context.Background(), &empty.Empty{})
+-		}
+-		if err != nil {
+-			c.GRPCWeb = true
+-			conn, versionIf := c.NewVersionClientOrDie()
+-			defer utilio.Close(conn)
+-
 -			_, err := versionIf.Version(context.Background(), &empty.Empty{})
-+			_, err := versionIf.Version(c.requestContext, &empty.Empty{})
- 			if err == nil {
- 				log.Warnf("Failed to invoke grpc call. Use flag --grpc-web in grpc calls. To avoid this warning message, use flag --grpc-web.")
- 			} else {
-@@ -446,7 +455,7 @@ func (c *client) redeemRefreshToken() (string, string, error) {
+-			if err == nil {
+-				log.Warnf("Failed to invoke grpc call. Use flag --grpc-web in grpc calls. To avoid this warning message, use flag --grpc-web.")
+-			} else {
+-				c.GRPCWeb = false
++		config, err := c.tlsConfig()
++		if err != nil {
++			return nil, err
++		}
++		header, err := parseHeaders(c.Headers)
++		if err != nil {
++			return nil, err
++		}
++		gateway, err := productapi.NewGateway(c.ServerAddr, c.GRPCWebRootPath, c.PlainText, config, header, c.httpRetries)
++		if err != nil {
++			return nil, err
++		}
++		if err = gateway.ProbeREST(c.requestContext, c.AuthToken); err == nil {
++			c.gateway = gateway
++		} else {
++			defer gateway.Close()
++			if !errors.Is(err, productapi.ErrNoGateway) {
++				return nil, err
++			}
++			protocol, err := gateway.RPCProtocol(c.requestContext, c.AuthToken)
++			if err != nil {
++				return nil, err
++			}
++			c.GRPCWeb = protocol == "grpc-web"
++			if c.GRPCWeb {
++				log.Debug("Connected using gRPC-Web")
+ 			}
+ 		}
+ 	}
+ 	if localCfg != nil {
+-		err = c.refreshAuthToken(localCfg, ctxName, opts.ConfigPath)
+-		if err != nil {
+-			return nil, err
+-		}
+-	}
+-	c.Headers = opts.Headers
++		err = c.refreshAuthToken(localCfg, ctxName, opts)
++		if err != nil {
++			return nil, err
++		}
++	}
+ 
+ 	return &c, nil
+ }
+@@ -391,7 +415,7 @@
+ }
+ 
+ // refreshAuthToken refreshes a JWT auth token if it is invalid (e.g. expired)
+-func (c *client) refreshAuthToken(localCfg *localconfig.LocalConfig, ctxName, configPath string) error {
++func (c *client) refreshAuthToken(localCfg *localconfig.LocalConfig, ctxName string, opts *ClientOptions) error {
+ 	if c.RefreshToken == "" {
+ 		// If we have no refresh token, there's no point in doing anything
+ 		return nil
+@@ -428,7 +452,10 @@
+ 		AuthToken:    c.AuthToken,
+ 		RefreshToken: c.RefreshToken,
+ 	})
+-	err = localconfig.WriteLocalConfig(*localCfg, configPath)
++	if opts.InMemoryConfig != nil {
++		return nil
++	}
++	err = localconfig.WriteLocalConfig(*localCfg, opts.ConfigPath)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -446,7 +473,7 @@
  	if err != nil {
  		return "", "", err
  	}
@@ -79,7 +207,102 @@ index ceb8241..b66deab 100644
  	acdSet, err := setIf.Get(ctx, &settingspkg.SettingsQuery{})
  	if err != nil {
  		return "", "", err
-@@ -587,7 +596,7 @@ func (c *client) ClientOptions() ClientOptions {
+@@ -479,84 +506,20 @@
+ 	return client
+ }
+ 
+-// JwtCredentials implements the gRPC credentials.Credentials interface which we is used to do
+-// grpc.WithPerRPCCredentials(), for authentication
+-type jwtCredentials struct {
+-	Token string
+-}
+-
+-func (c jwtCredentials) RequireTransportSecurity() bool {
+-	return false
+-}
+-
+-func (c jwtCredentials) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+-	return map[string]string{
+-		MetaDataTokenKey: c.Token,
+-	}, nil
+-}
+-
+-func (c *client) newConn(ctx context.Context) (*grpc.ClientConn, io.Closer, error) {
+-	closers := make([]io.Closer, 0)
+-	serverAddr := c.ServerAddr
+-	network := "tcp"
+-	if c.GRPCWeb || c.GRPCWebRootPath != "" {
+-		// start local grpc server which proxies requests using grpc-web protocol
+-		addr, closer, err := c.useGRPCProxy(ctx)
+-		if err != nil {
+-			return nil, nil, err
+-		}
+-		network = addr.Network()
+-		serverAddr = addr.String()
+-		closers = append(closers, closer)
+-	}
+-
+-	var creds credentials.TransportCredentials
+-	if !c.PlainText && !c.GRPCWeb && c.GRPCWebRootPath == "" {
+-		tlsConfig, err := c.tlsConfig()
+-		if err != nil {
+-			return nil, nil, err
+-		}
+-		creds = credentials.NewTLS(tlsConfig)
+-	}
+-	endpointCredentials := jwtCredentials{
+-		Token: c.AuthToken,
+-	}
+-	retryOpts := []grpc_retry.CallOption{
+-		grpc_retry.WithMax(3),
+-		grpc_retry.WithBackoff(grpc_retry.BackoffLinear(1000 * time.Millisecond)),
+-	}
+-	var dialOpts []grpc.DialOption
+-	dialOpts = append(dialOpts, grpc.WithPerRPCCredentials(endpointCredentials))
+-	dialOpts = append(dialOpts, grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(MaxGRPCMessageSize), grpc.MaxCallSendMsgSize(MaxGRPCMessageSize)))
+-	dialOpts = append(dialOpts, grpc.WithStreamInterceptor(grpc_util.RetryOnlyForServerStreamInterceptor(retryOpts...)))
+-	dialOpts = append(dialOpts, grpc.WithUnaryInterceptor(grpc_retry.UnaryClientInterceptor(retryOpts...)))
+-	dialOpts = append(dialOpts, grpc.WithStatsHandler(otelgrpc.NewClientHandler()))
+-
++// Each generated service goes directly to the selected server through the product transport.
++func (c *client) newConn(_ context.Context) (grpc.ClientConnInterface, io.Closer, error) {
+ 	headers, err := parseHeaders(c.Headers)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+-	for k, vs := range headers {
+-		for _, v := range vs {
+-			ctx = metadata.AppendToOutgoingContext(ctx, k, v)
+-		}
+-	}
+-
+-	if c.UserAgent != "" {
+-		dialOpts = append(dialOpts, grpc.WithUserAgent(c.UserAgent))
+-	}
+-	conn, e := grpc_util.BlockingNewClient(ctx, network, serverAddr, creds, dialOpts...)
+-	closers = append(closers, conn)
+-	return conn, utilio.NewCloser(func() error {
+-		var firstErr error
+-		for i := range closers {
+-			err := closers[i].Close()
+-			if err != nil {
+-				firstErr = err
+-			}
+-		}
+-		return firstErr
+-	}), e
++	config, err := c.tlsConfig()
++	if err != nil {
++		return nil, nil, err
++	}
++	return grpcclient.Open(grpcclient.Options{
++		Gateway: c.gateway, HTTPRetries: c.httpRetries, Address: c.ServerAddr, RootPath: c.GRPCWebRootPath, Web: c.GRPCWeb, Plaintext: c.PlainText,
++		TLS: config, Token: c.AuthToken, Headers: headers, UserAgent: c.UserAgent, MaxMessage: MaxGRPCMessageSize,
++	})
+ }
+ 
+ func (c *client) tlsConfig() (*tls.Config, error) {
+@@ -587,7 +550,7 @@
  }
  
  func (c *client) NewRepoClient() (io.Closer, repositorypkg.RepositoryServiceClient, error) {
@@ -88,7 +311,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -604,7 +613,7 @@ func (c *client) NewRepoClientOrDie() (io.Closer, repositorypkg.RepositoryServic
+@@ -604,7 +567,7 @@
  }
  
  func (c *client) NewRepoCredsClient() (io.Closer, repocredspkg.RepoCredsServiceClient, error) {
@@ -97,7 +320,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -621,7 +630,7 @@ func (c *client) NewRepoCredsClientOrDie() (io.Closer, repocredspkg.RepoCredsSer
+@@ -621,7 +584,7 @@
  }
  
  func (c *client) NewCertClient() (io.Closer, certificatepkg.CertificateServiceClient, error) {
@@ -106,7 +329,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -638,7 +647,7 @@ func (c *client) NewCertClientOrDie() (io.Closer, certificatepkg.CertificateServ
+@@ -638,7 +601,7 @@
  }
  
  func (c *client) NewClusterClient() (io.Closer, clusterpkg.ClusterServiceClient, error) {
@@ -115,7 +338,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -655,7 +664,7 @@ func (c *client) NewClusterClientOrDie() (io.Closer, clusterpkg.ClusterServiceCl
+@@ -655,7 +618,7 @@
  }
  
  func (c *client) NewGPGKeyClient() (io.Closer, gpgkeypkg.GPGKeyServiceClient, error) {
@@ -124,7 +347,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -672,7 +681,7 @@ func (c *client) NewGPGKeyClientOrDie() (io.Closer, gpgkeypkg.GPGKeyServiceClien
+@@ -672,7 +635,7 @@
  }
  
  func (c *client) NewApplicationClient() (io.Closer, applicationpkg.ApplicationServiceClient, error) {
@@ -133,7 +356,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -681,7 +690,7 @@ func (c *client) NewApplicationClient() (io.Closer, applicationpkg.ApplicationSe
+@@ -681,7 +644,7 @@
  }
  
  func (c *client) NewApplicationSetClient() (io.Closer, applicationsetpkg.ApplicationSetServiceClient, error) {
@@ -142,7 +365,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -698,7 +707,7 @@ func (c *client) NewApplicationClientOrDie() (io.Closer, applicationpkg.Applicat
+@@ -698,7 +661,7 @@
  }
  
  func (c *client) NewNotificationClient() (io.Closer, notificationpkg.NotificationServiceClient, error) {
@@ -151,7 +374,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -723,7 +732,7 @@ func (c *client) NewApplicationSetClientOrDie() (io.Closer, applicationsetpkg.Ap
+@@ -723,7 +686,7 @@
  }
  
  func (c *client) NewSessionClient() (io.Closer, sessionpkg.SessionServiceClient, error) {
@@ -160,7 +383,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -740,7 +749,7 @@ func (c *client) NewSessionClientOrDie() (io.Closer, sessionpkg.SessionServiceCl
+@@ -740,7 +703,7 @@
  }
  
  func (c *client) NewSettingsClient() (io.Closer, settingspkg.SettingsServiceClient, error) {
@@ -169,7 +392,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -757,7 +766,7 @@ func (c *client) NewSettingsClientOrDie() (io.Closer, settingspkg.SettingsServic
+@@ -757,7 +720,7 @@
  }
  
  func (c *client) NewVersionClient() (io.Closer, versionpkg.VersionServiceClient, error) {
@@ -178,7 +401,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -774,7 +783,7 @@ func (c *client) NewVersionClientOrDie() (io.Closer, versionpkg.VersionServiceCl
+@@ -774,7 +737,7 @@
  }
  
  func (c *client) NewProjectClient() (io.Closer, projectpkg.ProjectServiceClient, error) {
@@ -187,7 +410,7 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -791,7 +800,7 @@ func (c *client) NewProjectClientOrDie() (io.Closer, projectpkg.ProjectServiceCl
+@@ -791,7 +754,7 @@
  }
  
  func (c *client) NewAccountClient() (io.Closer, accountpkg.AccountServiceClient, error) {
@@ -196,11 +419,213 @@ index ceb8241..b66deab 100644
  	if err != nil {
  		return nil, nil, err
  	}
-diff --git a/util/grpc/grpc.go b/util/grpc/grpc.go
-index 13ab170..9ad9856 100644
+--- a/pkg/apiclient/application/application.pb.go
++++ b/pkg/apiclient/application/application.pb.go
+@@ -3446,10 +3446,10 @@
+ }
+ 
+ type applicationServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewApplicationServiceClient(cc *grpc.ClientConn) ApplicationServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewApplicationServiceClient(cc grpc.ClientConnInterface) ApplicationServiceClient {
+ 	return &applicationServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/applicationset/applicationset.pb.go
++++ b/pkg/apiclient/applicationset/applicationset.pb.go
+@@ -664,10 +664,10 @@
+ }
+ 
+ type applicationSetServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewApplicationSetServiceClient(cc *grpc.ClientConn) ApplicationSetServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewApplicationSetServiceClient(cc grpc.ClientConnInterface) ApplicationSetServiceClient {
+ 	return &applicationSetServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/certificate/certificate.pb.go
++++ b/pkg/apiclient/certificate/certificate.pb.go
+@@ -260,10 +260,10 @@
+ }
+ 
+ type certificateServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewCertificateServiceClient(cc *grpc.ClientConn) CertificateServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewCertificateServiceClient(cc grpc.ClientConnInterface) CertificateServiceClient {
+ 	return &certificateServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/cluster/cluster.pb.go
++++ b/pkg/apiclient/cluster/cluster.pb.go
+@@ -392,10 +392,10 @@
+ }
+ 
+ type clusterServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewClusterServiceClient(cc *grpc.ClientConn) ClusterServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewClusterServiceClient(cc grpc.ClientConnInterface) ClusterServiceClient {
+ 	return &clusterServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/gpgkey/gpgkey.pb.go
++++ b/pkg/apiclient/gpgkey/gpgkey.pb.go
+@@ -304,10 +304,10 @@
+ }
+ 
+ type gPGKeyServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewGPGKeyServiceClient(cc *grpc.ClientConn) GPGKeyServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewGPGKeyServiceClient(cc grpc.ClientConnInterface) GPGKeyServiceClient {
+ 	return &gPGKeyServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/notification/notification.pb.go
++++ b/pkg/apiclient/notification/notification.pb.go
+@@ -496,10 +496,10 @@
+ }
+ 
+ type notificationServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewNotificationServiceClient(cc *grpc.ClientConn) NotificationServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewNotificationServiceClient(cc grpc.ClientConnInterface) NotificationServiceClient {
+ 	return &notificationServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/project/project.pb.go
++++ b/pkg/apiclient/project/project.pb.go
+@@ -807,10 +807,10 @@
+ }
+ 
+ type projectServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewProjectServiceClient(cc *grpc.ClientConn) ProjectServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewProjectServiceClient(cc grpc.ClientConnInterface) ProjectServiceClient {
+ 	return &projectServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/repocreds/repocreds.pb.go
++++ b/pkg/apiclient/repocreds/repocreds.pb.go
+@@ -355,10 +355,10 @@
+ }
+ 
+ type repoCredsServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewRepoCredsServiceClient(cc *grpc.ClientConn) RepoCredsServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewRepoCredsServiceClient(cc grpc.ClientConnInterface) RepoCredsServiceClient {
+ 	return &repoCredsServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/repository/repository.pb.go
++++ b/pkg/apiclient/repository/repository.pb.go
+@@ -943,10 +943,10 @@
+ }
+ 
+ type repositoryServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewRepositoryServiceClient(cc *grpc.ClientConn) RepositoryServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewRepositoryServiceClient(cc grpc.ClientConnInterface) RepositoryServiceClient {
+ 	return &repositoryServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/session/session.pb.go
++++ b/pkg/apiclient/session/session.pb.go
+@@ -356,10 +356,10 @@
+ }
+ 
+ type sessionServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewSessionServiceClient(cc *grpc.ClientConn) SessionServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewSessionServiceClient(cc grpc.ClientConnInterface) SessionServiceClient {
+ 	return &sessionServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/settings/settings.pb.go
++++ b/pkg/apiclient/settings/settings.pb.go
+@@ -885,10 +885,10 @@
+ }
+ 
+ type settingsServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewSettingsServiceClient(cc *grpc.ClientConn) SettingsServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewSettingsServiceClient(cc grpc.ClientConnInterface) SettingsServiceClient {
+ 	return &settingsServiceClient{cc}
+ }
+ 
+--- a/pkg/apiclient/version/version.pb.go
++++ b/pkg/apiclient/version/version.pb.go
+@@ -229,10 +229,10 @@
+ }
+ 
+ type versionServiceClient struct {
+-	cc *grpc.ClientConn
+-}
+-
+-func NewVersionServiceClient(cc *grpc.ClientConn) VersionServiceClient {
++	cc grpc.ClientConnInterface
++}
++
++func NewVersionServiceClient(cc grpc.ClientConnInterface) VersionServiceClient {
+ 	return &versionServiceClient{cc}
+ }
+ 
 --- a/util/grpc/grpc.go
 +++ b/util/grpc/grpc.go
-@@ -36,8 +36,7 @@ func LoggerRecoveryHandler(log *logrus.Entry) recovery.RecoveryHandlerFunc {
+@@ -36,8 +36,7 @@
  // connection will be insecure (plain-text).
  // Lifted from: https://github.com/fullstorydev/grpcurl/blob/master/grpcurl.go
  func BlockingNewClient(ctx context.Context, network, address string, creds credentials.TransportCredentials, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
@@ -210,7 +635,7 @@ index 13ab170..9ad9856 100644
  	if err != nil {
  		return nil, fmt.Errorf("error dial proxy: %w", err)
  	}
-@@ -65,6 +64,7 @@ func BlockingNewClient(ctx context.Context, network, address string, creds crede
+@@ -65,6 +64,7 @@
  
  	conn.Connect()
  	if err := waitForReady(ctx, conn); err != nil {
@@ -218,11 +643,9 @@ index 13ab170..9ad9856 100644
  		return nil, fmt.Errorf("gRPC connection not ready: %w", err)
  	}
  
-diff --git a/util/localconfig/localconfig.go b/util/localconfig/localconfig.go
-index e3b061b..cbeb886 100644
 --- a/util/localconfig/localconfig.go
 +++ b/util/localconfig/localconfig.go
-@@ -76,8 +76,16 @@ func (u *User) Claims() (jwt.MapClaims, error) {
+@@ -76,8 +76,16 @@
  	return claims, nil
  }
  
@@ -239,7 +662,7 @@ index e3b061b..cbeb886 100644
  	var err error
  	var localconfig LocalConfig
  
-@@ -115,6 +123,9 @@ func ValidateLocalConfig(config LocalConfig) error {
+@@ -115,6 +123,9 @@
  
  // WriteLocalConfig writes a new local configuration file.
  func WriteLocalConfig(localconfig LocalConfig, configPath string) error {
@@ -249,7 +672,7 @@ index e3b061b..cbeb886 100644
  	err := os.MkdirAll(path.Dir(configPath), os.ModePerm)
  	if err != nil {
  		return err
-@@ -123,6 +134,9 @@ func WriteLocalConfig(localconfig LocalConfig, configPath string) error {
+@@ -123,6 +134,9 @@
  }
  
  func DeleteLocalConfig(configPath string) error {

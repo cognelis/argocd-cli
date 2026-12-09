@@ -2,18 +2,15 @@ package commands
 
 import (
 	"bytes"
-	"embed"
 	"errors"
 	"fmt"
+	assets "github.com/cognelis/argocd-cli"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 )
-
-//go:embed product_skill
-var productBundle embed.FS
 
 func productTargets(target string) ([]string, error) {
 	switch target {
@@ -39,7 +36,7 @@ func productSkillState(target string, install bool) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	bundle, err := fs.Sub(productBundle, "product_skill")
+	bundle, err := fs.Sub(assets.Bundle, "skills/argocd-cli")
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +142,7 @@ func productSkillState(target string, install bool) (map[string]any, error) {
 func productSkills() *cobra.Command {
 	g := &cobra.Command{Use: "skills", Aliases: []string{"skill"}, Short: "Inspect and install the bundled Agent Skill"}
 	g.AddCommand(productCmd("show", "Print the bundled English Skill", 0, func(c *cobra.Command, _ []string) error {
-		b, err := productBundle.ReadFile("product_skill/SKILL.md")
+		b, err := assets.Bundle.ReadFile("skills/argocd-cli/SKILL.md")
 		if err != nil {
 			return err
 		}

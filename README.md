@@ -10,8 +10,10 @@ Install from the public npm registry with Node.js 22.15 or newer. The small npm 
 
 ```sh
 npm install --global @cognelis/argocd-cli
-argocd-cli --version
+argocd-cli version
 ```
+
+`version` reports the installed argocd-cli package offline. Use `--version` for the bare number, `version --client` for the embedded Argo CD client, or `--profile NAME version --upstream` for the Argo CD client and server.
 
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
@@ -41,7 +43,17 @@ argocd-cli profile use test
 
 Interactive setup hides the token and offers completion language and Skill targets. For scripts, pipe the token from your secret manager and supply `--token-stdin --language en --skill-target both`. Successful verification saves and selects the profile. Use `--replace` to update an existing profile, and `--server-crt PATH` for a private CA. A failed optional Skill installation prints its retry command after saving the verified connection.
 
-For password or SSO login, run `profile add NAME --url https://cd.example.org`, then `--profile NAME login cd.example.org` (add `--sso` for SSO). Select the default explicitly with `profile use NAME`. `auth login` renews a session. `auth status` describes local expiry, `auth check` queries the server and `auth logout` clears local tokens. Use `--profile NAME auth set-token --token-stdin` to verify and rotate a token. `--config PATH` selects a native Argo CD config. `--config-file PATH` selects a product registry.
+For an Argo CD local account, save the password once. Replace `$ARGOCD_USERNAME` with your username. For an existing profile, start with the second command and enter the password at the hidden prompt.
+
+```sh
+argocd-cli profile add test --url https://test.example.org
+argocd-cli --profile test auth set-password --username "$ARGOCD_USERNAME"
+argocd-cli --profile test auth status
+```
+
+`autoRenew: true` confirms setup. The password lives in the profile's credential store, which defaults to the system keychain. The next server command renews an expired session using that password. Argo CD controls each session's lifetime. For a private CA, add `--server-crt PATH` to `set-password`. Run `set-password` again after a password change. Scripts can pipe a password from a credential manager with `--password-stdin`.
+
+For SSO, use `--profile NAME login cd.example.org --sso`. For a temporary password session, use `--profile NAME login cd.example.org` and renew with `auth login`. Use `auth check` to verify the server identity. `auth logout` clears the saved password and tokens for the selected profile. A successful `auth set-token --token-stdin` switches it to token authentication. Select the default with `profile use NAME`. Use `--config PATH` for a native Argo CD config or `--config-file PATH` for a product registry.
 
 ## Credentials and output
 
@@ -49,8 +61,28 @@ New profiles use Keychain on macOS and Secret Service on Linux. For headless use
 
 Piped management output is JSON with `schemaVersion`, `command`, `data` and `meta`. Use `--raw` for the payload, `-o text` for readable output or `--out-file PATH` for atomic export. `doctor` emits local diagnostics even when unhealthy. `profile add` and `profile remove` accept offline `--dry-run`. Native commands retain upstream flags and output. Use `--timeout-seconds N` for bounded identity checks.
 
-## Completion and Skill
+The CLI uses the Argo CD REST gateway for API operations. On a gRPC-only endpoint it connects directly using HTTP/2 gRPC or gRPC-Web. A token identifies the caller on each transport. Successful automatic negotiation is silent. Use `--grpc-web` to request gRPC-Web explicitly.
 
-Generate completions for bash, zsh, fish, powershell or elvish. For zsh, run `autoload -Uz compinit && compinit`, then `source <(argocd-cli completion zsh)`, or place the script in an fpath directory as `_argocd-cli` before running compinit. Common command and option descriptions follow `config set language en|zh`.
+## Shell completion
+
+To keep zsh completion across sessions, save the generated function in a user-owned directory:
+
+```zsh
+mkdir -p ~/.zsh/completions && argocd-cli completion zsh --out-file ~/.zsh/completions/_argocd-cli
+```
+
+If this directory is new to your `fpath`, add this line to `${ZDOTDIR:-$HOME}/.zshrc` before the existing `compinit` call or the framework that runs it:
+
+```zsh
+fpath=(~/.zsh/completions $fpath)
+```
+
+If your startup file does not initialize completion yet, add `autoload -Uz compinit && compinit` immediately after that line. Open a new zsh, type `argocd-cli profile li` and press Tab to complete `list`. If a cached setup misses the new function, run `autoload -Uz compinit && compinit` once in that shell. Regenerate the file after upgrading the CLI.
+
+For the current zsh session only, run `autoload -Uz compinit && compinit`, then `source <(argocd-cli completion zsh)`. The CLI also generates completion for bash, fish, powershell and elvish. Use `argocd-cli config set language zh` or `en` for common completion descriptions.
+
+## Agent Skill
 
 `skills show` prints the English guide. `skills install --target codex|claude|both` installs the guide and its references. `skills status` reports directories, version and relative file differences. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).
+
+For application operations, the Skill covers verifying the deployed revision, promoting a release across environments, selecting a rollback target and tracing an unhealthy workload. [Release and rollback](skills/argocd-cli/references/releases.md) · [Application triage](skills/argocd-cli/references/triage.md)

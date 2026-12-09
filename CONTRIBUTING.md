@@ -5,6 +5,7 @@ Track the pinned Argo CD Git revision in scripts/build.py and its official comma
 Run the available checks from the project root.
 
 ```sh
+go test ./...
 python3 -m unittest discover -s test -v
 python3 scripts/build.py
 python3 scripts/compatibility.py verify ./dist/argocd-cli testdata/upstream-v3.5.0.json
@@ -21,3 +22,8 @@ Main and pull requests run the Linux build and installed-package checks. A pushe
 CI caches Go modules and compiled packages per toolchain and platform. The compiled upstream UI is platform-independent and is cached separately. All builds still run the binary and installed-package checks on cache hits.
 
 Release builds strip debug information with `-s -w`. The four native archives ship on GitHub Releases. The release job packs a single npm entry package with their SHA-256 checksums. For the first npm publication, download the tagged `cognelis-argocd-cli-*.tgz` and `SHA256SUMS` into one directory and run `python3 scripts/publish.py DIRECTORY VERSION` with an npm account that can publish to the `@cognelis` scope. For subsequent tags, configure the npm trusted publisher for `@cognelis/argocd-cli` with repository `cognelis/argocd-cli` and workflow `release.yml`, then enable the GitHub repository variable `NPM_TRUSTED_PUBLISHING=true`.
+
+
+The full distribution uses the command tree in `extension/entrypoint`. Its compatibility commands retain the pinned command presentation and Kubernetes-specific implementations. All 13 generated Argo CD API services use the transport in `native/grpcclient`. The REST bindings in `native/api/routes.json` come from the pinned annotations and OpenAPI. Regenerate them with `python3 scripts/rest-routes.py PATH_TO_PINNED_CHECKOUT`. The standalone client reads a compressed wire descriptor for the same public APIs, including the imported Kubernetes object types. To regenerate it, download the pinned checkout's Go modules, install `grpcio-tools==1.71.0` in a development Python environment and run `python scripts/rpc-schema.py PATH_TO_PINNED_CHECKOUT` there. The installed CLI includes the descriptor.
+
+For standalone-client development, `go build -o .build/native-cli ./cmd/argocd-cli` builds the profile and account commands, GPG key management, project create/get/list/set/delete and source/namespace/resource permissions, and application list/history/logs/patch/terminate-op and get-resource/patch-resource/delete-resource, plus resource action discovery and execution. These commands resolve named profiles, native config contexts, and explicit connection flags directly. The full release continues to use `python3 scripts/build.py`. The binary gate includes a REST-only gateway, an HTTP/2 gRPC server and a gRPC-Web-only ingress, and runs both executables against disposable services. It checks scoped reads, project updates with a Kubernetes resource version, GPG writes, application patch/termination, live resource field selection, ambiguous selections before mutation, and log stream reconnection.

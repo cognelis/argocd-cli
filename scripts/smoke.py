@@ -31,6 +31,11 @@ with tempfile.TemporaryDirectory() as tmp:
     version = json.loads((ROOT/".codex-plugin/plugin.json").read_text())["version"]
     for flag in ("-v", "-V", "--version"):
         assert run(flag).stdout.strip() == version
+    assert run("version").stdout.strip() == f"argocd-cli: {version}"
+    assert run("version", "--short").stdout.strip() == version
+    assert json.loads(run("version", "-o", "json").stdout) == {"argocd-cli": version}
+    assert run("version", "-o", "yaml").stdout.strip() == f"argocd-cli: {version}"
+    assert set(json.loads(run("--profile", "not-configured", "version", "--client", "-o", "json").stdout)) == {"client"}
     assert "Available Commands" in run().stdout
     assert run("profile", "import", check=False).returncode
     run("config", "set", "credential-store", "file", "--allow-plaintext")

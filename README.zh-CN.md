@@ -10,8 +10,10 @@
 
 ```sh
 npm install --global @cognelis/argocd-cli
-argocd-cli --version
+argocd-cli version
 ```
+
+`version` 离线显示已安装的 argocd-cli 包版本。`--version` 只输出版本号，`version --client` 查看内置 Argo CD 客户端版本，`--profile NAME version --upstream` 查看 Argo CD 客户端和服务端版本。
 
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
@@ -41,7 +43,17 @@ argocd-cli profile use test
 
 交互初始化隐藏 token，支持选择补全语言和 Skill 安装目标。脚本可从凭据管理器通过管道输入 token，传入 `--token-stdin --language zh --skill-target both`。身份验证通过后保存并选中 profile。更新已有项时加 `--replace`，私有 CA 用 `--server-crt PATH` 指定。若 Skill 安装失败，已验证的连接会保留，错误信息给出重试命令。
 
-密码或 SSO 登录先执行 `profile add NAME --url https://cd.example.org`，随后运行 `--profile NAME login cd.example.org`，SSO 加 `--sso`。`profile use NAME` 显式选择默认项。`auth login` 续期，`auth status` 检查本地有效期，`auth check` 验证服务端身份，`auth logout` 清除本地 token。轮换 token 使用 `--profile NAME auth set-token --token-stdin`。`--config-file PATH` 选择产品配置，`--config PATH` 选择原生 Argo CD 配置。
+本地账号可以配置一次，让 CLI 自动续期。将 `$ARGOCD_USERNAME` 换成你的 Argo CD 用户名。已有 profile 直接执行第二条，在本机提示符输入密码。
+
+```sh
+argocd-cli profile add test --url https://test.example.org
+argocd-cli --profile test auth set-password --username "$ARGOCD_USERNAME"
+argocd-cli --profile test auth status
+```
+
+`autoRenew: true` 表示已启用。密码保存在该 profile 的凭据后端，默认是系统钥匙串。CLI 在下次访问服务端时用已保存的密码换取新会话，服务端仍决定每个会话的有效期。使用私有 CA 时给 `set-password` 加 `--server-crt PATH`。密码轮换后重新执行 `set-password`。脚本可由凭据管理器向 `--password-stdin` 提供密码。
+
+SSO 使用 `--profile NAME login cd.example.org --sso`。临时密码登录使用 `--profile NAME login cd.example.org`，通过 `auth login` 手动续期。`auth check` 验证服务端身份。`auth logout` 清除该 profile 的密码及 token。`auth set-token --token-stdin` 验证成功后切换为 token 认证。`profile use NAME` 选择默认项。`--config-file PATH` 选择产品配置，`--config PATH` 选择原生 Argo CD 配置。
 
 ## 凭据与输出
 
@@ -49,8 +61,28 @@ argocd-cli profile use test
 
 管理命令在管道中默认输出含 `schemaVersion`、`command`、`data`、`meta` 的 JSON。`--raw` 只输出数据，`-o text` 使用文本，`--out-file PATH` 原子导出。`doctor` 在诊断失败时也输出结果。`profile add` 和 `profile remove` 支持离线 `--dry-run`。官方命令保留上游参数和输出。身份检查可用 `--timeout-seconds N` 设置时限。
 
-## 补全与 Skill
+CLI 优先使用 Argo CD 的 REST API。只开放 RPC 的入口会使用原生 HTTP/2 gRPC 或 gRPC-Web。三种方式都能用同一个 profile 的 token 验证身份。自动选择成功时保持静默；需要指定 gRPC-Web 时可以传 `--grpc-web`。
 
-支持 bash、zsh、fish、powershell、elvish。在 zsh 执行 `autoload -Uz compinit && compinit` 后可用 `source <(argocd-cli completion zsh)`，也可在执行 compinit 前把脚本存到 fpath 中的 `_argocd-cli`。通用命令与选项说明随 `config set language en|zh` 切换。
+## Shell 自动补全
+
+要让新开的 zsh 都能用 Tab 补全，先把脚本保存到自己的补全目录：
+
+```zsh
+mkdir -p ~/.zsh/completions && argocd-cli completion zsh --out-file ~/.zsh/completions/_argocd-cli
+```
+
+如果这个目录还没加入 `fpath`，在 `${ZDOTDIR:-$HOME}/.zshrc` 里加入下面这行，放在已有的 `compinit` 或调用它的框架之前：
+
+```zsh
+fpath=(~/.zsh/completions $fpath)
+```
+
+如果启动文件还没有初始化补全，就在下一行加上 `autoload -Uz compinit && compinit`。新开 zsh，输入 `argocd-cli profile li` 再按 Tab，应补全为 `list`。如果缓存漏掉了新脚本，在这个终端运行一次 `autoload -Uz compinit && compinit` 即可刷新。升级 CLI 后重新执行生成脚本的命令。
+
+只想在当前 zsh 临时使用时，执行 `autoload -Uz compinit && compinit`，再执行 `source <(argocd-cli completion zsh)`。也支持为 bash、fish、powershell 和 elvish 生成脚本。运行 `argocd-cli config set language zh` 或把 `zh` 换成 `en`，可切换常用补全项的说明语言。
+
+## Agent Skill
 
 `skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 显示版本、目标目录和相对文件差异。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
+
+应用运维指南覆盖线上版本核对、跨环境发布、回滚目标选择，以及从异常资源定位到 Pod 和容器日志。[发布与回滚](skills/argocd-cli/references/releases.md) · [应用排障](skills/argocd-cli/references/triage.md)

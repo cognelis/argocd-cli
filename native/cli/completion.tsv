@@ -21,7 +21,9 @@ config	use	Select the current profile	选择当前 profile
 config	set	Change a configuration setting	修改配置项
 auth	status	Show the credential source	显示凭据来源
 auth	check	Verify credentials	验证凭据
-auth	login	Save credentials	保存凭据
+auth	login	Renew an interactive session	续期交互会话
+auth	set-password	Save a password for automatic renewal	保存密码并自动续期
+auth	set-token	Set an API token	配置 API token
 auth	logout	Remove saved credentials	移除已保存的凭据
 skills	status	Check installed Skill files	检查已安装的 Skill 文件
 skills	install	Install or update Skills	安装或更新 Skill
@@ -40,6 +42,7 @@ flags	--no-verify	Skip connection verification	跳过连接验证
 flags	--no-update-check	Skip the update check	跳过更新检查
 flags	--help	Show command help	显示命令帮助
 flags	--version	Show the CLI version	显示 CLI 版本
+flags	--upstream	Show Argo CD client and server versions	显示 Argo CD 客户端和服务端版本
 config.set	language	Completion language	补全语言
 config.set	default-profile	Default profile	默认 profile
 config.set	credential-store	Credential store	凭据存储

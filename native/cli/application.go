@@ -1,0 +1,199 @@
+package commands
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+)
+
+// Keep the original JSON for machine output, including fields introduced by a newer server.
+type applicationRow struct {
+	Metadata struct{ Name, Namespace string }
+	Spec     struct {
+		Project        string
+		Source         appSource
+		Sources        []appSource
+		SourceHydrator *struct{ DrySource, SyncSource appSource }
+		Destination    struct{ Server, Name, Namespace string }
+		SyncPolicy     struct {
+			Automated *struct {
+				Enabled *bool
+				Prune   bool
+			}
+		}
+	}
+	Status struct {
+		Sync, Health struct{ Status string }
+		Conditions   []struct{ Type string }
+	}
+}
+
+type appSource struct{ RepoURL, Path, TargetRevision, TargetBranch string }
+
+func (a applicationRow) source() appSource {
+	if h := a.Spec.SourceHydrator; h != nil {
+		src := h.SyncSource
+		if src.RepoURL == "" {
+			src.RepoURL = h.DrySource.RepoURL
+		}
+		src.TargetRevision = src.TargetBranch
+		return src
+	}
+	if len(a.Spec.Sources) > 0 {
+		return a.Spec.Sources[0]
+	}
+	return a.Spec.Source
+}
+
+func (a applicationRow) name() string {
+	if a.Metadata.Namespace != "" {
+		return a.Metadata.Namespace + "/" + a.Metadata.Name
+	}
+	return a.Metadata.Name
+}
+
+func (a applicationRow) columns(wide bool) []string {
+	cluster := a.Spec.Destination.Server
+	if cluster == "" {
+		cluster = a.Spec.Destination.Name
+	}
+	policy := "Manual"
+	if p := a.Spec.SyncPolicy.Automated; p != nil && (p.Enabled == nil || *p.Enabled) {
+		policy = "Auto"
+		if p.Prune {
+			policy = "Auto-Prune"
+		}
+	}
+	counts := map[string]int{}
+	for _, c := range a.Status.Conditions {
+		counts[c.Type]++
+	}
+	conditions := []string{}
+	for key, n := range counts {
+		if n > 1 {
+			key = fmt.Sprintf("%s(%d)", key, n)
+		}
+		conditions = append(conditions, key)
+	}
+	sort.Strings(conditions)
+	if len(conditions) == 0 {
+		conditions = []string{"<none>"}
+	}
+	values := []string{a.name(), cluster, a.Spec.Destination.Namespace, a.Spec.Project, a.Status.Sync.Status, a.Status.Health.Status, policy, strings.Join(conditions, ",")}
+	if wide {
+		src := a.source()
+		values = append(values, src.RepoURL, src.Path, src.TargetRevision)
+	}
+	return values
+}
+
+func nativeApplications() []nativeAction {
+	list := &cobra.Command{Use: "list", Short: "List applications", Args: cobra.NoArgs}
+	f := list.Flags()
+	f.StringP("output", "o", "wide", "Output format. One of: wide|name|json|yaml")
+	f.StringP("selector", "l", "", "Label selector")
+	f.StringArrayP("project", "p", nil, "Filter by project name")
+	f.StringP("repo", "r", "", "Filter by source repository")
+	f.StringP("app-namespace", "N", "", "Only list applications in this namespace")
+	f.StringP("cluster", "c", "", "Filter by cluster name or URL")
+	f.StringP("path", "P", "", "Filter by source path")
+	patch := &cobra.Command{Use: "patch APPNAME", Short: "Patch application", Args: cobra.ExactArgs(1)}
+	patch.Flags().String("patch", "", "Patch body")
+	patch.Flags().String("type", "json", "Patch type (json or merge)")
+	stop := &cobra.Command{Use: "terminate-op APPNAME", Short: "Terminate the running application operation", Args: cobra.ExactArgs(1)}
+	for _, cmd := range []*cobra.Command{patch, stop} {
+		cmd.Flags().StringP("app-namespace", "N", "", "Namespace of the application")
+	}
+	return append([]nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand()}, nativeResourceCommands()...)
+}
+
+func applicationQuery(cmd *cobra.Command, arg string) map[string]string {
+	namespace, _ := cmd.Flags().GetString("app-namespace")
+	name := arg
+	if ns, app, qualified := strings.Cut(arg, "/"); qualified {
+		namespace, name = ns, app
+	}
+	return map[string]string{"name": name, "appNamespace": namespace}
+}
+
+func patchApplication(cmd *cobra.Command, args []string, p *profileAPI) error {
+	query := applicationQuery(cmd, args[0])
+	query["patch"], _ = cmd.Flags().GetString("patch")
+	query["patchType"], _ = cmd.Flags().GetString("type")
+	var app json.RawMessage
+	if err := p.client.Invoke(cmd.Context(), "/application.ApplicationService/Patch", p.token, query, &app); err != nil {
+		return err
+	}
+	return writeNativeObject(cmd, app, "yaml")
+}
+
+func terminateApplication(cmd *cobra.Command, args []string, p *profileAPI) error {
+	query := applicationQuery(cmd, args[0])
+	if err := p.client.Invoke(cmd.Context(), "/application.ApplicationService/TerminateOperation", p.token, query, nil); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Application '%s' operation terminating\n", query["name"])
+	return err
+}
+
+func listApplications(cmd *cobra.Command, _ []string, p *profileAPI) error {
+	f := cmd.Flags()
+	selector, _ := f.GetString("selector")
+	namespace, _ := f.GetString("app-namespace")
+	var apps struct{ Items []json.RawMessage }
+	err := p.client.Invoke(cmd.Context(), "/application.ApplicationService/List", p.token, map[string]string{"selector": selector, "appNamespace": namespace}, &apps)
+	if err != nil {
+		return err
+	}
+	projects, _ := f.GetStringArray("project")
+	repo, _ := f.GetString("repo")
+	cluster, _ := f.GetString("cluster")
+	path, _ := f.GetString("path")
+	format, _ := f.GetString("output")
+	rows := make([]applicationRow, 0, len(apps.Items))
+	raw := make([]json.RawMessage, 0, len(apps.Items))
+	for _, item := range apps.Items {
+		var a applicationRow
+		if err := json.Unmarshal(item, &a); err != nil {
+			return err
+		}
+		if a.Spec.Project == "" {
+			a.Spec.Project = "default"
+		}
+		src := a.source()
+		if len(projects) > 0 && !slices.Contains(projects, a.Spec.Project) || repo != "" && repo != src.RepoURL || path != "" && path != src.Path || cluster != "" && cluster != a.Spec.Destination.Server && cluster != a.Spec.Destination.Name {
+			continue
+		}
+		rows = append(rows, a)
+		raw = append(raw, item)
+	}
+	switch format {
+	case "json", "yaml":
+		return writeNativeObject(cmd, raw, format)
+	case "name":
+		for _, a := range rows {
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), a.name()); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "", "wide":
+		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+		header := "NAME\tCLUSTER\tNAMESPACE\tPROJECT\tSTATUS\tHEALTH\tSYNCPOLICY\tCONDITIONS"
+		if format == "wide" {
+			header += "\tREPO\tPATH\tTARGET"
+		}
+		fmt.Fprintln(w, header)
+		for _, a := range rows {
+			fmt.Fprintln(w, strings.Join(a.columns(format == "wide"), "\t"))
+		}
+		return w.Flush()
+	default:
+		return fmt.Errorf("unknown output format: %s", format)
+	}
+}

@@ -58,7 +58,13 @@ func productWrite(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
+type productLogin struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
 type productNative struct {
+	Login          *productLogin    `json:"password-login,omitempty"`
 	PromptsEnabled bool             `json:"prompts-enabled,omitempty"`
 	Current        string           `json:"current-context"`
 	Contexts       []map[string]any `json:"contexts"`
@@ -97,7 +103,12 @@ func (cfg productNative) selected(context string) (productNative, error) {
 	if err != nil {
 		return productNative{}, err
 	}
-	return productNative{cfg.PromptsEnabled, context, []map[string]any{c}, []map[string]any{s}, []map[string]any{u}}, nil
+	cfg.Contexts, cfg.Servers, cfg.Users = []map[string]any{c}, []map[string]any{s}, []map[string]any{u}
+	if context != cfg.Current {
+		cfg.Login = nil
+	}
+	cfg.Current = context
+	return cfg, nil
 }
 
 type productInfo struct {
@@ -106,18 +117,23 @@ type productInfo struct {
 	Context   string `json:"context"`
 	Server    string `json:"server"`
 	Status    string `json:"status"`
+	AutoRenew bool   `json:"autoRenew,omitempty"`
 	ExpiresAt string `json:"expiresAt,omitempty"`
+}
+
+func (s productStore) readConfig(name string) (productRef, productNative, error) {
+	ref, body, err := s.read(name)
+	var cfg productNative
+	if err == nil && yaml.Unmarshal(body, &cfg) != nil {
+		err = errors.New("invalid profile configuration")
+	}
+	return ref, cfg, err
 }
 
 func (s productStore) info(name string) (productInfo, error) {
 	item := productInfo{Name: name, Status: "unknown"}
-	ref, b, err := s.read(name)
+	ref, cfg, err := s.readConfig(name)
 	item.Source = ref.Backend
-	if err != nil {
-		return item, err
-	}
-	var cfg productNative
-	err = yaml.Unmarshal(b, &cfg)
 	if err != nil {
 		return item, err
 	}
@@ -131,11 +147,23 @@ func (s productStore) info(name string) (productInfo, error) {
 	}
 	item.Context = cfg.Current
 	item.Server, _ = cfg.Servers[0]["server"].(string)
+	item.AutoRenew = cfg.Login != nil
 	token, _ := cfg.Users[0]["auth-token"].(string)
 	if token == "" {
 		item.Status = "missing"
 		return item, nil
 	}
+	if expires := productExpiry(token); !expires.IsZero() {
+		item.ExpiresAt = expires.UTC().Format(time.RFC3339)
+		item.Status = "unexpired"
+		if !expires.After(time.Now()) {
+			item.Status = "expired"
+		}
+	}
+	return item, nil
+}
+
+func productExpiry(token string) time.Time {
 	parts := strings.Split(token, ".")
 	if len(parts) == 3 {
 		b, _ := base64.RawURLEncoding.DecodeString(parts[1])
@@ -143,13 +171,8 @@ func (s productStore) info(name string) (productInfo, error) {
 			Exp int64 `json:"exp"`
 		}
 		if json.Unmarshal(b, &claims) == nil && claims.Exp > 0 {
-			expires := time.Unix(claims.Exp, 0)
-			item.ExpiresAt = expires.UTC().Format(time.RFC3339)
-			item.Status = "unexpired"
-			if !expires.After(time.Now()) {
-				item.Status = "expired"
-			}
+			return time.Unix(claims.Exp, 0)
 		}
 	}
-	return item, nil
+	return time.Time{}
 }

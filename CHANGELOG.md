@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Send API requests through the product REST, gRPC and gRPC-Web transports. Keep successful negotiation silent.
+- Handle application logs, deployment history, patches, operation termination, live Kubernetes resource reads/patches/deletion and actions, GPG keys and project updates including source and resource permissions through the native API client. Preserve log filters and resume following a temporarily unavailable stream.
+- Build a dedicated CLI entry point and omit dashboard browser source maps from the installed binary.
+- Save a local account password with `auth set-password` and renew expired sessions automatically within that profile.
+
+- Show the local argocd-cli package version with `version`. Use `version --upstream` for the upstream client and server versions. Both executables query the server version directly.
+- Expand the Agent Skill with release verification, multi-source promotion, rollback selection and workload troubleshooting.
+- Cover application sync windows, account permissions and single-workload syncs that skip hooks and deployment history.
+- Document persistent zsh completion in both READMEs.
+
 ## 0.1.1 — 2026-12-09
 
 - Strip debug information from the full upstream binary for smaller downloads and installations.
