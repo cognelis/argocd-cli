@@ -4,11 +4,14 @@ go 1.26.3
 
 require (
 	connectrpc.com/connect v1.18.1
+	github.com/coreos/go-oidc/v3 v3.18.0
+	github.com/go-jose/go-jose/v4 v4.1.4
 	github.com/gofrs/flock v0.12.1
 	github.com/google/uuid v1.6.1-0.20241114170450-2d3c2a9cc518
 	github.com/keybase/go-keychain v0.0.1
 	github.com/zalando/go-keyring v0.2.6
 	golang.org/x/crypto v0.53.0
+	golang.org/x/oauth2 v0.36.0
 	google.golang.org/protobuf v1.36.11
 	sigs.k8s.io/yaml v1.6.0
 )

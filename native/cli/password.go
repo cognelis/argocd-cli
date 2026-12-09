@@ -79,8 +79,8 @@ func productSetPassword(s *productStore, selected func() (string, error)) *cobra
 	return cmd
 }
 
-func (cfg productNative) needsPasswordSession() (bool, error) {
-	if cfg.Login == nil {
+func (cfg productNative) needsSessionRenewal() (bool, error) {
+	if cfg.Current == "" {
 		return false, nil
 	}
 	selected, err := cfg.selected(cfg.Current)
@@ -88,7 +88,8 @@ func (cfg productNative) needsPasswordSession() (bool, error) {
 		return false, err
 	}
 	token, _ := selected.Users[0]["auth-token"].(string)
-	return productSessionDue(token), nil
+	refresh, _ := selected.Users[0]["refresh-token"].(string)
+	return (cfg.Login != nil || refresh != "") && productSessionDue(token), nil
 }
 
 func productSessionDue(token string) bool {
@@ -96,13 +97,13 @@ func productSessionDue(token string) bool {
 	return token == "" || (!expiry.IsZero() && !expiry.After(time.Now()))
 }
 
-// Serialize password exchanges per profile. Ordinary operations use their cached token.
+// Serialize credential exchanges per profile. Ordinary operations use their cached token.
 func (s productStore) sessionConfig(ctx context.Context, name string) (productRef, productNative, error) {
 	ref, cfg, err := s.readConfig(name)
 	if err != nil {
 		return ref, cfg, err
 	}
-	if due, err := cfg.needsPasswordSession(); !due || err != nil {
+	if due, err := cfg.needsSessionRenewal(); !due || err != nil {
 		return ref, cfg, err
 	}
 	path, err := s.profile(name)
@@ -112,20 +113,16 @@ func (s productStore) sessionConfig(ctx context.Context, name string) (productRe
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return ref, cfg, err
 	}
-	lock := flock.New(path+".session.lock", flock.SetPermissions(0600))
-	ok, err := lock.TryLockContext(ctx, 50*time.Millisecond)
+	lock, err := lockProfileSession(ctx, path)
 	if err != nil {
 		return ref, cfg, err
-	}
-	if !ok {
-		return ref, cfg, errors.New("could not acquire the profile session lock")
 	}
 	defer lock.Unlock()
 	ref, cfg, err = s.readConfig(name)
 	if err != nil {
 		return ref, cfg, err
 	}
-	if due, err := cfg.needsPasswordSession(); !due || err != nil {
+	if due, err := cfg.needsSessionRenewal(); !due || err != nil {
 		return ref, cfg, err
 	}
 	checked, _, err := productValidate(ctx, cfg, true)
@@ -136,4 +133,16 @@ func (s productStore) sessionConfig(ctx context.Context, name string) (productRe
 		return ref, cfg, err
 	}
 	return s.readConfig(name)
+}
+
+func lockProfileSession(ctx context.Context, path string) (*flock.Flock, error) {
+	lock := flock.New(path+".session.lock", flock.SetPermissions(0600))
+	ok, err := lock.TryLockContext(ctx, 50*time.Millisecond)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("could not acquire the profile session lock")
+	}
+	return lock, nil
 }

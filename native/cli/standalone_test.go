@@ -176,3 +176,68 @@ func TestTokenCheckReadsCredentialOnce(t *testing.T) {
 		t.Fatalf("token check read credential %d times, stderr %d bytes, error %v", reads, stderr.Len(), err)
 	}
 }
+
+func TestLocalSettingsAndLogout(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ARGOCD_CLI_CONFIG", filepath.Join(dir, "registry"))
+	var revokes atomic.Int32
+	secret := rand.Text()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie("argocd.token")
+		if r.Method != "POST" || r.URL.Path != "/argo/auth/logout" || err != nil || cookie.Value != secret {
+			t.Error("incorrect logout request")
+			w.WriteHeader(400)
+			return
+		}
+		revokes.Add(1)
+		http.Redirect(w, r, "https://identity.invalid/logout", http.StatusSeeOther)
+	}))
+	defer srv.Close()
+	ca := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	cfg := map[string]any{"current-context": "a", "external-setting": map[string]string{"mode": "keep"}, "servers": []map[string]any{{"server": addr, "grpc-web-root-path": "/argo"}}, "users": []map[string]any{{"name": "first", "auth-token": secret, "refresh-token": rand.Text()}, {"name": "second", "auth-token": rand.Text()}}, "contexts": []map[string]any{{"name": "a", "user": "first", "server": addr}, {"name": "b", "user": "second", "server": addr}}}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "native")
+	if err := os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(in string, args ...string) string {
+		t.Helper()
+		c := NewRoot()
+		var out, stderr bytes.Buffer
+		c.SetIn(strings.NewReader(in))
+		c.SetOut(&out)
+		c.SetErr(&stderr)
+		c.SetArgs(append([]string{"--config", path}, args...))
+		if err := c.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if stderr.Len() != 0 || strings.Contains(out.String(), secret) {
+			t.Fatal("unexpected output")
+		}
+		return out.String()
+	}
+	run("", "configure", "--prompts-enabled")
+	run("n\n", "logout", "a")
+	if revokes.Load() != 0 {
+		t.Fatal("logout after declining")
+	}
+	run("", "ctx", "b")
+	run("", "ctx", "-")
+	run("", "logout", "a", "--prompts-enabled=false", "--server-crt", ca)
+	run("", "context", "a", "--delete")
+	remaining, err := readUpstreamBinding(path, "b")
+	if err != nil || remaining.Users[0]["auth-token"] == "" || remaining.Servers[0]["server"] != addr || !remaining.PromptsEnabled {
+		t.Fatal("other context or settings lost", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(raw, []byte(secret)) || !bytes.Contains(raw, []byte("external-setting")) || revokes.Load() != 1 {
+		t.Fatal("unexpected persisted config or revocation count")
+	}
+}

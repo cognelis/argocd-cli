@@ -233,3 +233,31 @@ func (c *Client) send(ctx context.Context, method, path, token string, query url
 	}
 	return resp, nil
 }
+
+// Logout revokes the session at the configured server without following redirects to the identity provider.
+func (c *Client) Logout(ctx context.Context, token string) error {
+	u := c.base
+	u.Path += "/auth/logout"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
+	if err != nil {
+		return err
+	}
+	cookie := &http.Cookie{Name: "argocd.token", Value: token}
+	if err := cookie.Valid(); err != nil {
+		return errors.New("invalid session cookie")
+	}
+	req.Header = c.headers.Clone()
+	if req.Header == nil {
+		req.Header = make(http.Header)
+	}
+	req.AddCookie(cookie)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return errors.New("could not reach the server logout endpoint")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusSeeOther {
+		return fmt.Errorf("logout returned HTTP %d", res.StatusCode)
+	}
+	return nil
+}

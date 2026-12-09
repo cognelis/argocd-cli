@@ -281,7 +281,10 @@ func addProductCommands(root, version, login *cobra.Command, resolveSpecial endp
 	endpoint := nativeEndpoint(&store, selected, resolveSpecial)
 	configureVersion(version, endpoint)
 	addRemoteActions(root, endpoint)
+	addAccountSessions(root, &store, selected, endpoint)
 	addNativeBcrypt(root)
+	addLocalSessionCommands(root, &store, selected)
+	addNativeLogins(root, login, &store, selected)
 	productCompletions(root, &store)
 	attach(&store, selected)
 	// Apply the config before upstream persistent pre-runs (including core mode).

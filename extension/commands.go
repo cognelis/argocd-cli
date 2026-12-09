@@ -72,7 +72,7 @@ func AddProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 									return err
 								})
 							}
-							if cmd.Annotations["native-action"] == "true" {
+							if cmd.Annotations["native-action"] == "true" && !(nativeAuth && (opts.PortForward || opts.PortForwardNamespace != "")) {
 								prepareSpecial = configure
 							} else if err := configure(); err != nil {
 								return err

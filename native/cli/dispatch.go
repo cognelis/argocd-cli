@@ -26,6 +26,7 @@ func addRemoteActions(root *cobra.Command, resolve endpointResolver) {
 		{"gpg", nativeGPG()},
 		{"proj", nativeProjects()},
 		{"proj role", nativeProjectRoles()},
+		{"proj source-integrity git policies", nativeIntegrityPolicies()},
 		{"proj windows", nativeProjectWindows()},
 		{"repo", nativeRepositories(false)},
 		{"repocreds", nativeRepositories(true)},

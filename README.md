@@ -4,7 +4,7 @@
 
 A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The executable runs the official commands in-process, including interactive, streaming and Kubernetes-direct operations.
 
-The development build sends application, ApplicationSet, repository, project, certificate and cluster requests directly to the Argo CD API. Its standalone entry point implements a growing subset of the official commands. The full distribution still includes upstream implementations for the remaining operations.
+The development build sends application, ApplicationSet, repository, project, certificate and cluster requests directly to the Argo CD API. It handles password login, OIDC sign-in and token refresh in process. Its standalone entry point implements a growing subset of the official commands. The full distribution still includes upstream implementations for the remaining operations.
 
 ## Install
 

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	accountapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/account"
 	appapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/application"
 	setapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/applicationset"
 	gpgapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/gpgkey"
@@ -25,6 +26,7 @@ import (
 	settingsapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/settings"
 	versionapi "github.com/argoproj/argo-cd/v3/pkg/apiclient/version"
 	appv1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
+	accountserver "github.com/argoproj/argo-cd/v3/server/account"
 	"github.com/argoproj/argo-cd/v3/server/rbacpolicy"
 	sessionserver "github.com/argoproj/argo-cd/v3/server/session"
 	versionserver "github.com/argoproj/argo-cd/v3/server/version"
@@ -194,9 +196,13 @@ type productProjects struct {
 	t                                                        *testing.T
 	calls, updates, deletes, ruleUpdates                     atomic.Int32
 	roleUpdates, createdTokens, deletedTokens, windowUpdates atomic.Int32
+	integrityUpdates                                         atomic.Int32
 }
 
 func (s *productProjects) Get(_ context.Context, q *projectapi.ProjectQuery) (*appv1.AppProject, error) {
+	if q.Name == "integrity" {
+		return productIntegrityProject(), nil
+	}
 	if q.Name == "windows" {
 		return productWindowProject(), nil
 	}
@@ -223,6 +229,10 @@ func (s *productProjects) Update(_ context.Context, q *projectapi.ProjectUpdateR
 	if q.Project.Name == "edit-proj" {
 		require.Equal(s.t, "edited", q.Project.Spec.Description)
 		require.Equal(s.t, "47", q.Project.ResourceVersion)
+		return q.Project, nil
+	}
+	if q.Project.Name == "integrity" {
+		s.checkIntegrityUpdate(q.Project)
 		return q.Project, nil
 	}
 	if q.Project.Name == "windows" {
@@ -292,7 +302,7 @@ type productKeys struct {
 }
 
 func (s *productKeys) List(context.Context, *gpgapi.GnuPGPublicKeyQuery) (*appv1.GnuPGPublicKeyList, error) {
-	return &appv1.GnuPGPublicKeyList{Items: []appv1.GnuPGPublicKey{{KeyID: "key", SubType: "rsa", Owner: "demo"}}}, nil
+	return &appv1.GnuPGPublicKeyList{Items: []appv1.GnuPGPublicKey{{KeyID: "key", SubType: "rsa", Owner: "demo"}, {KeyID: productSigningKey}}}, nil
 }
 func (s *productKeys) Get(_ context.Context, q *gpgapi.GnuPGPublicKeyQuery) (*appv1.GnuPGPublicKey, error) {
 	require.Equal(s.t, "key", q.KeyID)
@@ -358,6 +368,9 @@ func TestProductBinaryLogin(t *testing.T) {
 	keys := &productKeys{t: t}
 	gpgapi.RegisterGPGKeyServiceServer(rpc, keys)
 	require.NoError(t, gpgapi.RegisterGPGKeyServiceHandlerServer(t.Context(), gateway, keys))
+	accounts := accountserver.NewServer(mgr, settingsMgr, nil, "argocd")
+	accountapi.RegisterAccountServiceServer(rpc, accounts)
+	require.NoError(t, accountapi.RegisterAccountServiceHandlerServer(t.Context(), gateway, accounts))
 	settingsAPI := &productReadSettings{}
 	settingsapi.RegisterSettingsServiceServer(rpc, settingsAPI)
 	require.NoError(t, settingsapi.RegisterSettingsServiceHandlerServer(t.Context(), gateway, settingsAPI))
@@ -550,6 +563,20 @@ func TestProductBinaryLogin(t *testing.T) {
 				diagnostics := check("--loglevel", "debug", "--logformat", "text", "version", "--upstream", "--short")
 				require.Equal(t, 1, strings.Count(diagnostics, "Connected using gRPC-Web"))
 			}
+			legacyPath := filepath.Join(t.TempDir(), "config")
+			result := runBinary(binary, true, pass, "--config", legacyPath, "login", serv.Listener.Addr().String(), "--server-crt", ca, "--username", "admin", "--name", "fixture")
+			require.Contains(t, result, "Context 'fixture' updated")
+			require.Contains(t, runBinary(binary, true, pass, "--config", legacyPath, "relogin"), "logged in successfully")
+			var shown struct{ Token, Username, Type string }
+			require.NoError(t, json.Unmarshal([]byte(check("account", "session-token", "-o", "json")), &shown))
+			require.True(t, shown.Token != "" && shown.Username == "admin" && shown.Type == "local")
+			replacement := rand.Text()
+			rotate := func(old, new string) {
+				out := runBinary(binary, true, strings.Join([]string{old, new, new}, "\n"), "--profile", "b", "account", "update-password")
+				require.True(t, strings.Contains(out, "Password updated") && !strings.Contains(out, new))
+			}
+			rotate(pass, replacement)
+			rotate(replacement, pass)
 			productTestAppSets(t, check)
 			productTestAppReads(t, check)
 			fail := func(args ...string) string {
@@ -559,6 +586,7 @@ func TestProductBinaryLogin(t *testing.T) {
 			productTestRepos(t, check, fail)
 			productTestRoles(t, check, fail)
 			productTestWindows(t, check, fail)
+			productTestIntegrity(t, check, fail)
 			productTestClusters(t, check, fail)
 			productTestEdits(t, check, fail)
 			productTestCerts(t, check, fail, serv.Certificate().Raw)
@@ -647,6 +675,7 @@ func TestProductBinaryLogin(t *testing.T) {
 	require.EqualValues(t, 7, projects.calls.Load())
 	require.EqualValues(t, 6, projects.updates.Load())
 	require.EqualValues(t, 60, projects.ruleUpdates.Load())
+	require.EqualValues(t, 30, projects.integrityUpdates.Load())
 	require.EqualValues(t, 42, projects.windowUpdates.Load())
 	require.EqualValues(t, 36, projects.roleUpdates.Load())
 	require.EqualValues(t, 6, projects.createdTokens.Load())

@@ -50,6 +50,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert data("--profile","test","auth","status")["server"] == "test.invalid"
     assert "prod.invalid" not in run("--profile","test","context").stdout
     assert "prod.invalid" in run("context").stdout
+    assert "prompts-enabled: true" in run("--profile", "test", "configure", "--prompts-enabled").stdout
+    assert "prompts-enabled: false" in run("--profile", "prod", "configure").stdout
+    assert "prompts-enabled: true" in run("--profile", "test", "configure").stdout
+    assert "prompts-enabled: false" in run("--profile", "test", "configure", "--prompts-enabled=false").stdout
+
     assert run("--profile","typo","context",check=False).returncode
     for flags in (("--bad",), ("extra",), ("--output","bad"), ("--raw","--raw"), ("--out-file","")):
         r = run("profile","list",*flags,check=False)

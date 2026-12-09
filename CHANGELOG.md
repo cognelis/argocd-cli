@@ -7,6 +7,8 @@
 - Operate ApplicationSets directly, including multi-document previews, generation and resource-version watches. Read application details and trees, wait for selected workloads, delete applications and roll back to a deployment history ID.
 - Manage repository registrations, credential templates and trusted SSH/TLS certificates through the native client. Preserve repository URLs containing slashes, colons and plus signs in REST requests.
 - Manage project destinations, service accounts, orphaned-resource rules, roles and sync windows through the project API. Query, update and rotate registered clusters through the cluster API.
+- Manage Git source integrity policies, including GPG keyring checks and atomic project updates.
+- Handle password and SSO login, refresh, token display, password changes, logout and local context settings directly. Keep OAuth callbacks on loopback and verify the OIDC issuer, audience, signature and nonce.
 - Build a dedicated CLI entry point and omit dashboard browser source maps from the installed binary.
 - Save a local account password with `auth set-password` and renew expired sessions automatically within that profile.
 

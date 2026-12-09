@@ -192,6 +192,10 @@ func confirmAction(c *cobra.Command, question string) (bool, error) {
 	if !prompt {
 		return true, nil
 	}
+	return askConfirmation(c, question)
+}
+
+func askConfirmation(c *cobra.Command, question string) (bool, error) {
 	reader, ok := c.InOrStdin().(*bufio.Reader)
 	if !ok {
 		reader = bufio.NewReader(c.InOrStdin())

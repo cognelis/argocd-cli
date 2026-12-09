@@ -2,7 +2,6 @@ package commands
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -193,10 +192,11 @@ func setProjectSpec(c *cobra.Command, spec map[string]any) (bool, error) {
 		keys, _ := f.GetStringSlice("signature-keys")
 		ids := make([]map[string]string, 0, len(keys))
 		for _, key := range keys {
-			if _, err := hex.DecodeString(key); err != nil || (len(key) != 16 && len(key) != 40) {
-				return false, errors.New("invalid GnuPG key ID")
+			id, err := gpgKeyID(key)
+			if err != nil {
+				return false, err
 			}
-			ids = append(ids, map[string]string{"keyID": key[len(key)-16:]})
+			ids = append(ids, map[string]string{"keyID": id})
 		}
 		spec["signatureKeys"] = ids
 		changed = true

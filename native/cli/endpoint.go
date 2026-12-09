@@ -1,10 +1,12 @@
 package commands
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -58,6 +60,41 @@ func readUpstreamBinding(path, contextName string) (productNative, error) {
 	return cfg.selected(contextName)
 }
 
+func renewingFileBinding(ctx context.Context, path, contextName string) (productNative, error) {
+	cfg, err := readUpstreamBinding(path, contextName)
+	if err != nil {
+		return cfg, err
+	}
+	if due, err := cfg.needsSessionRenewal(); !due || err != nil {
+		return cfg, err
+	}
+	lock, err := lockProfileSession(ctx, path)
+	if err != nil {
+		return cfg, err
+	}
+	defer lock.Unlock()
+	session, err := readLocalSessionFile(path, false)
+	if err != nil {
+		return cfg, err
+	}
+	if contextName == "" {
+		contextName = session.config.Current
+	}
+	cfg, err = session.config.selected(contextName)
+	if err != nil {
+		return cfg, err
+	}
+	if due, err := cfg.needsSessionRenewal(); !due || err != nil {
+		return cfg, err
+	}
+	cfg, _, err = productValidate(ctx, cfg, cfg.Login != nil)
+	if err != nil {
+		return cfg, err
+	}
+	// selected() shares the target user row with the full file; keep all the other contexts.
+	return cfg, session.save(session.config)
+}
+
 func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI, error) {
 	f := cmd.Flags()
 	if f.Changed("config") {
@@ -71,7 +108,11 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 	if name == "" {
 		path, _ := f.GetString("config")
 		contextName, _ := f.GetString("argocd-context")
-		cfg, err = readUpstreamBinding(path, contextName)
+		if f.Changed("server") || f.Changed("auth-token") {
+			cfg, err = readUpstreamBinding(path, contextName)
+		} else {
+			cfg, err = renewingFileBinding(cmd.Context(), path, contextName)
+		}
 	} else {
 		for _, flag := range []string{"server", "auth-token", "argocd-context"} {
 			if f.Changed(flag) {
@@ -84,6 +125,9 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 		}
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := applyPromptSetting(cmd, cfg); err != nil {
 		return nil, err
 	}
 	server := map[string]any{}
@@ -100,52 +144,13 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 			token = strings.TrimSpace(value)
 		}
 	}
-	if refresh, _ := user["refresh-token"].(string); server["core"] == true || refresh != "" {
+	if server["core"] == true {
 		return nil, errCompatibility
 	}
 	if server["server"] == nil || server["server"] == "" {
 		return nil, errors.New("Argo CD server address unspecified")
 	}
-	for flag, field := range map[string]string{"grpc-web": "grpc-web", "plaintext": "plain-text", "insecure": "insecure"} {
-		if enabled, _ := f.GetBool(flag); enabled {
-			server[field] = true
-		}
-	}
-	if path, _ := f.GetString("grpc-web-root-path"); path != "" {
-		server["grpc-web-root-path"] = path
-	}
-	crt, _ := f.GetString("client-crt")
-	key, _ := f.GetString("client-crt-key")
-	if (crt == "") != (key == "") {
-		return nil, errors.New("--client-crt and --client-crt-key must be specified together")
-	}
-	for flag, field := range map[string]string{"server-crt": "certificate-authority-data", "client-crt": "client-certificate-data", "client-crt-key": "client-certificate-key-data"} {
-		if path, _ := f.GetString(flag); path != "" {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			server[field] = base64.StdEncoding.EncodeToString(data)
-		}
-	}
-	var headers http.Header
-	extra, _ := f.GetStringSlice("header")
-	if len(extra) > 0 {
-		headers = make(http.Header)
-	}
-	for _, raw := range extra {
-		k, v, ok := strings.Cut(raw, ":")
-		if !ok || strings.TrimSpace(k) == "" {
-			return nil, errors.New("additional headers must be colon-separated")
-		}
-		headers.Add(k, strings.TrimSpace(v))
-	}
-	retries, _ := f.GetInt("http-retry-max")
-	endpoint, err := decodeEndpoint(server)
-	if err != nil {
-		return nil, err
-	}
-	client, err := api.NewWithHeaders(endpoint, headers, retries)
+	client, err := nativeTransport(cmd, server)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +173,64 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 		}
 	}
 	return &profileAPI{client, token}, nil
+}
+
+func nativeServerOptions(cmd *cobra.Command, stored map[string]any) (map[string]any, error) {
+	f := cmd.Flags()
+	server := maps.Clone(stored)
+	for flag, field := range map[string]string{"grpc-web": "grpc-web", "plaintext": "plain-text", "insecure": "insecure"} {
+		if enabled, _ := f.GetBool(flag); enabled || f.Changed(flag) {
+			server[field] = enabled
+		}
+	}
+	if path, _ := f.GetString("grpc-web-root-path"); path != "" {
+		server["grpc-web-root-path"] = path
+	}
+	crt, _ := f.GetString("client-crt")
+	key, _ := f.GetString("client-crt-key")
+	if (crt == "") != (key == "") {
+		return nil, errors.New("--client-crt and --client-crt-key must be specified together")
+	}
+	for flag, field := range map[string]string{"server-crt": "certificate-authority-data", "client-crt": "client-certificate-data", "client-crt-key": "client-certificate-key-data"} {
+		if path, _ := f.GetString(flag); path != "" {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			server[field] = base64.StdEncoding.EncodeToString(data)
+		}
+	}
+	return server, nil
+}
+
+func nativeTransport(cmd *cobra.Command, stored map[string]any) (*api.Client, error) {
+	server, err := nativeServerOptions(cmd, stored)
+	if err != nil {
+		return nil, err
+	}
+	return resolvedTransport(cmd, server)
+}
+
+func resolvedTransport(cmd *cobra.Command, server map[string]any) (*api.Client, error) {
+	f := cmd.Flags()
+	var headers http.Header
+	extra, _ := f.GetStringSlice("header")
+	if len(extra) > 0 {
+		headers = make(http.Header)
+	}
+	for _, raw := range extra {
+		k, v, ok := strings.Cut(raw, ":")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, errors.New("additional headers must be colon-separated")
+		}
+		headers.Add(k, strings.TrimSpace(v))
+	}
+	retries, _ := f.GetInt("http-retry-max")
+	endpoint, err := decodeEndpoint(server)
+	if err != nil {
+		return nil, err
+	}
+	return api.NewWithHeaders(endpoint, headers, retries)
 }
 
 func decodeEndpoint(server map[string]any) (api.Server, error) {

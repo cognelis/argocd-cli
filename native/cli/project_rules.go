@@ -13,6 +13,10 @@ import (
 
 func nativeProjectRules() []nativeAction {
 	var actions []nativeAction
+	for _, name := range []string{"add-signature-key", "remove-signature-key"} {
+		c := &cobra.Command{Use: name + " PROJECT KEY-ID", Args: cobra.ExactArgs(2), Deprecated: "Configure Git policies with proj source-integrity instead."}
+		actions = append(actions, nativeAction{c, changeLegacyProjectKey})
+	}
 	for _, scope := range []string{"namespace", "cluster"} {
 		for _, operation := range []string{"allow", "deny"} {
 			name := operation + "-" + scope + "-resource"

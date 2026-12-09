@@ -26,6 +26,11 @@ func (c *Client) Login(ctx context.Context, username, password string) (string, 
 	if !c.verifiedTLS {
 		return "", errors.New("password storage requires a verified HTTPS server")
 	}
+	return c.CreateSession(ctx, username, password)
+}
+
+// CreateSession exchanges credentials using the transport explicitly selected for a one-time login.
+func (c *Client) CreateSession(ctx context.Context, username, password string) (string, error) {
 	// Only the read-only probe can select a different transport. Never submit a password twice.
 	var version struct{ Version string }
 	if err := c.call(ctx, "version.VersionService.Version", http.MethodGet, "/api/version", "", nil, nil, &version, true); err != nil {
