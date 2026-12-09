@@ -6,6 +6,7 @@
 - Handle application logs, deployment history, patches, operation termination, live Kubernetes resource reads/patches/deletion and actions, GPG keys and project updates including source and resource permissions through the native API client. Preserve log filters and resume following a temporarily unavailable stream.
 - Operate ApplicationSets directly, including multi-document previews, generation and resource-version watches. Read application details and trees, wait for selected workloads, delete applications and roll back to a deployment history ID.
 - Create applications from flags or multi-document manifests, update and unset individual sources, and generate application manifests offline.
+- Read live and desired manifests, resolve named source revisions and render local directory, Jsonnet, Helm and Kustomize projects. Keep source files intact during local Kustomize overrides.
 - Manage repository registrations, credential templates and trusted SSH/TLS certificates through the native client. Preserve repository URLs containing slashes, colons and plus signs in REST requests.
 - Manage project destinations, service accounts, orphaned-resource rules, roles and sync windows through the project API. Query, update and rotate registered clusters through the cluster API.
 - Operate cluster namespaces, kubeconfig export, initial passwords and bulk project RBAC updates directly through Kubernetes. Generate project and repository manifests offline.

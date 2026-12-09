@@ -58,6 +58,10 @@ type productApps struct {
 }
 
 func (s *productApps) Get(_ context.Context, req *appapi.ApplicationQuery) (*appv1.Application, error) {
+	if req.GetName() == "local-app" {
+		require.Equal(s.t, "ns", req.GetAppNamespace())
+		return &appv1.Application{ObjectMeta: meta.ObjectMeta{Name: "local-app", Namespace: "ns"}, Spec: appv1.ApplicationSpec{Project: "local-proj", Source: &appv1.ApplicationSource{Path: "."}, Destination: appv1.ApplicationDestination{Name: "work", Namespace: "delivery"}}}, nil
+	}
 	if strings.HasPrefix(req.GetName(), "manifest-") {
 		require.Equal(s.t, "ns", req.GetAppNamespace())
 		return nil, status.Error(codes.PermissionDenied, "application unavailable")
@@ -141,6 +145,9 @@ func (s *productApps) GetResource(_ context.Context, q *appapi.ApplicationResour
 
 func (s *productApps) ManagedResources(_ context.Context, q *appapi.ResourcesQuery) (*appapi.ManagedResourcesResponse, error) {
 	require.Equal(s.t, "ns", q.GetAppNamespace())
+	if q.GetApplicationName() == "read-app" {
+		return &appapi.ManagedResourcesResponse{Items: []*appv1.ResourceDiff{{Group: "apps", Kind: "Deployment", Name: "worker", Namespace: "workloads", LiveState: workloadFixture, TargetState: strings.ReplaceAll(workloadFixture, "worker", "updated-worker")}}}, nil
+	}
 	require.Equal(s.t, "demo", q.GetApplicationName())
 	return &appapi.ManagedResourcesResponse{Items: []*appv1.ResourceDiff{{LiveState: "null"}, {LiveState: workloadFixture}, {LiveState: strings.ReplaceAll(workloadFixture, "worker", "another")}}}, nil
 }
@@ -204,6 +211,9 @@ type productProjects struct {
 }
 
 func (s *productProjects) Get(_ context.Context, q *projectapi.ProjectQuery) (*appv1.AppProject, error) {
+	if q.Name == "local-proj" {
+		return &appv1.AppProject{ObjectMeta: meta.ObjectMeta{Name: "local-proj"}}, nil
+	}
 	if q.Name == "integrity" {
 		return productIntegrityProject(), nil
 	}

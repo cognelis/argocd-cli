@@ -50,12 +50,44 @@ type applicationRow struct {
 }
 
 type appSource struct {
-	RepoURL, Path, TargetRevision, TargetBranch, Ref, Name string
-	Helm                                                   *struct {
-		ValueFiles []string
-		Parameters []struct{ Name, Value string }
+	RepoURL, Path, Chart, TargetRevision, TargetBranch, Ref, Name string
+	Helm                                                          *appHelmSource
+	Kustomize                                                     *appKustomizeSource
+	Directory                                                     *appDirectorySource
+	Plugin                                                        *struct{ Name string }
+}
+
+type appHelmSource struct {
+	ValueFiles, APIVersions []string
+	Parameters              []struct {
+		Name, Value string
+		ForceString bool
 	}
-	Kustomize *struct{ NamePrefix string }
+	FileParameters                                                                      []struct{ Name, Path string }
+	Values, ReleaseName, Version, Namespace, KubeVersion                                string
+	ValuesObject                                                                        json.RawMessage
+	IgnoreMissingValueFiles, SkipCrds, SkipTests, SkipSchemaValidation, PassCredentials bool
+}
+
+type appKustomizeSource struct {
+	NamePrefix, NameSuffix, Namespace, Version, KubeVersion                                                                                    string
+	APIVersions, Images, Components                                                                                                            []string
+	CommonLabels, CommonAnnotations                                                                                                            map[string]string
+	ForceCommonLabels, ForceCommonAnnotations, LabelWithoutSelector, LabelIncludeTemplates, CommonAnnotationsEnvsubst, IgnoreMissingComponents bool
+	Replicas, Patches                                                                                                                          []map[string]any
+}
+
+type appJsonnetVar struct {
+	Name, Value string
+	Code        bool
+}
+type appDirectorySource struct {
+	Recurse          bool
+	Include, Exclude string
+	Jsonnet          struct {
+		Libs          []string
+		ExtVars, TLAs []appJsonnetVar
+	}
 }
 
 func (a applicationRow) source() appSource {
@@ -132,7 +164,7 @@ func nativeApplications() []nativeAction {
 	for _, cmd := range []*cobra.Command{patch, stop} {
 		cmd.Flags().StringP("app-namespace", "N", "", "Namespace of the application")
 	}
-	actions := []nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand(), nativeAppGet(), nativeAppResources(), nativeAppWait(), nativeAppRollback(), nativeAppDelete()}
+	actions := []nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand(), nativeAppGet(), nativeAppManifests(), nativeAppResources(), nativeAppWait(), nativeAppRollback(), nativeAppDelete()}
 	actions = append(actions, nativeAppEdits()...)
 	actions = append(actions, nativeAppSpecCommands()...)
 	return append(actions, nativeResourceCommands()...)

@@ -39,6 +39,7 @@ func productReadTree() *appv1.ApplicationTree {
 }
 
 func productTestAppReads(t *testing.T, check func(...string) string) {
+	productTestManifests(t, check)
 	var app appv1.Application
 	require.NoError(t, json.Unmarshal([]byte(check("app", "get", "ns/read-app", "--hard-refresh", "-o", "json")), &app))
 	require.Equal(t, "912", app.ResourceVersion)
