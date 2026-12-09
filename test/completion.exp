@@ -1,0 +1,26 @@
+# Press Tab in a clean interactive zsh and inspect the displayed descriptions.
+log_user 0
+set timeout 12
+set stty_init "rows 50 columns 140"
+spawn -noecho zsh -f
+send -- {PROMPT='done> '; RPROMPT=''; HISTFILE=/dev/null; LISTMAX=0; fpath=("$ZDOTDIR" $fpath); autoload -Uz compinit; compinit -i -D; bindkey '^I' list-choices; print ready-$ZSH_VERSION}
+send -- "\r"
+expect {
+    -re {ready-[0-9.]+\r\n} {}
+    timeout {exit 1}
+}
+foreach {setup label} [list {} "列出已保存的 profile" {argocd-cli config set language en >/dev/null; source "$ZDOTDIR/_argocd-cli"} "List saved profiles"] {
+    if {$setup ne {}} {
+        send -- "$setup\r"
+        expect -re {\r\ndone> }
+    }
+    send -- "argocd-cli profile \t"
+    expect {
+        -re "list\[^\r\n\]*$label" {}
+        timeout {puts stderr "Missing zsh Tab description: $label"; exit 1}
+    }
+    send -- "\003"
+    expect -re {done> }
+}
+send -- "exit\r"
+expect eof

@@ -33,73 +33,37 @@ func (s productStore) profile(name string) (string, error) {
 	return filepath.Join(s.dir(), key, "config"), nil
 }
 
-type productSelection struct {
-	Current string `json:"current"`
-}
-func (s productStore) current() (string, error) {
-	b, err := os.ReadFile(s.Path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var state productSelection
-	err = json.Unmarshal(b, &state)
-	return state.Current, err
-}
-
-func productWrite(path string, b []byte) error {
+func productStageFile(path string, b []byte) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+		return "", err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".pending-")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(b); err != nil {
-		f.Close()
-		return err
+	_, writeErr := f.Write(b)
+	err = errors.Join(writeErr, f.Close())
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
 	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return f.Name(), nil
 }
-
-func (s productStore) use(name string) error {
-	b, err := json.Marshal(productSelection{Current: name})
+func productWrite(path string, b []byte) error {
+	tmp, err := productStageFile(path, b)
 	if err != nil {
 		return err
 	}
-	return productWrite(s.Path, b)
+	defer os.Remove(tmp)
+	return os.Rename(tmp, path)
 }
 
 type productNative struct {
-	Current string `json:"current-context"`
-	Contexts []map[string]any `json:"contexts"`
-	Servers []map[string]any `json:"servers"`
-	Users []map[string]any `json:"users"`
-}
-
-func productRead(path string) (productNative, error) {
-	var cfg productNative
-	info, err := os.Lstat(path)
-	if err != nil {
-		return cfg, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() & 0077 != 0 {
-		return cfg, fmt.Errorf("expected a private regular config file: %s", path)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return cfg, err
-	}
-	if err := yaml.Unmarshal(b, &cfg); err != nil {
-		return cfg, errors.New("invalid Argo CD config")
-	}
-	return cfg, nil
+	PromptsEnabled bool             `json:"prompts-enabled,omitempty"`
+	Current        string           `json:"current-context"`
+	Contexts       []map[string]any `json:"contexts"`
+	Servers        []map[string]any `json:"servers"`
+	Users          []map[string]any `json:"users"`
 }
 
 func productEntry(items []map[string]any, field, value string) (map[string]any, error) {
@@ -133,52 +97,33 @@ func (cfg productNative) selected(context string) (productNative, error) {
 	if err != nil {
 		return productNative{}, err
 	}
-	return productNative{context, []map[string]any{c}, []map[string]any{s}, []map[string]any{u}}, nil
-}
-
-func (s productStore) add(name string, config productNative) error {
-	target, err := s.profile(name)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(s.dir(), 0700); err != nil {
-		return err
-	}
-	staging, err := os.MkdirTemp(s.dir(), ".pending-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(staging)
-	b, err := yaml.Marshal(config)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(staging, "config"), b, 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(staging, "name"), []byte(name), 0600); err != nil {
-		return err
-	}
-	return os.Rename(staging, filepath.Dir(target))
+	return productNative{cfg.PromptsEnabled, context, []map[string]any{c}, []map[string]any{s}, []map[string]any{u}}, nil
 }
 
 type productInfo struct {
-	Name string `json:"name"`
-	Context string `json:"context"`
-	Server string `json:"server"`
-	Status string `json:"status"`
+	Name      string `json:"name"`
+	Source    string `json:"credentialStore"`
+	Context   string `json:"context"`
+	Server    string `json:"server"`
+	Status    string `json:"status"`
 	ExpiresAt string `json:"expiresAt,omitempty"`
 }
 
 func (s productStore) info(name string) (productInfo, error) {
 	item := productInfo{Name: name, Status: "unknown"}
-	path, err := s.profile(name)
+	ref, b, err := s.read(name)
+	item.Source = ref.Backend
 	if err != nil {
 		return item, err
 	}
-	cfg, err := productRead(path)
+	var cfg productNative
+	err = yaml.Unmarshal(b, &cfg)
 	if err != nil {
 		return item, err
+	}
+	if cfg.Current == "" {
+		item.Status = "missing"
+		return item, nil
 	}
 	cfg, err = cfg.selected(cfg.Current)
 	if err != nil {
@@ -207,24 +152,4 @@ func (s productStore) info(name string) (productInfo, error) {
 		}
 	}
 	return item, nil
-}
-
-func (s productStore) remove(name string) error {
-	path, err := s.profile(name)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(path); err != nil {
-		return err
-	}
-	current, err := s.current()
-	if err != nil {
-		return err
-	}
-	if current == name {
-		if err := s.use(""); err != nil {
-			return err
-		}
-	}
-	return os.RemoveAll(filepath.Dir(path))
 }

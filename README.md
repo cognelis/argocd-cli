@@ -2,34 +2,46 @@
 
 [简体中文](README.zh-CN.md)
 
-An independent native Argo CD client with named profiles, local expiry reporting and a bundled Agent Skill. The build extends the official v3.5.0 Cobra command tree in the upstream Go module. The resulting executable runs the official implementations in-process, including gRPC, Kubernetes-direct commands, local commands and interactive sessions.
+A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The executable runs the official commands in-process, including interactive, streaming and Kubernetes-direct operations.
 
-## Build and validate
+## Install
 
-Use Python 3.9+, Git, Make, Go compatible with the pinned upstream go.mod, and the Node/Corepack/Yarn environment required by its UI build. The Homebrew formula for this version builds UI assets before the CLI. The default build downloads the upstream source and dependencies.
+Download the npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files. It installs offline without a postinstall download.
+
+```sh
+npm install --global ./argocd-cli-0.1.0-darwin-arm64.tgz
+argocd-cli --version
+```
+
+Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
 ```sh
 python3 scripts/build.py
-./dist/argocd-cli --version
+python3 scripts/package.py dist/argocd-cli
 ```
 
-For an existing checkout, pass `--upstream /path/to/argo-cd`. The build uses a temporary clone and pins commit `e95e1be88a2da6c06bff5c2fe1791e4d233ed810`. After building it runs the profile tests, the 169-path compatibility gate and an isolated binary smoke test. The successful executable is available in `dist/argocd-cli`. Copy it to a directory on PATH to use the examples below.
-
-## Configure environments
-
-Initialize each environment once with its HTTPS server address and API token. The interactive prompt hides the token. Scripts can pipe it through `--token-stdin`. Successful server verification saves and activates the profile.
+## Connect
 
 ```sh
 argocd-cli --profile test init --url https://test.example.org
 argocd-cli --profile prod init --url https://prod.example.org
+argocd-cli --profile test auth check
 argocd-cli --profile test app list -o json
 argocd-cli profile use test
 ```
 
-To configure a new server, run `profile add NAME --url https://cd.example.org` and then `--profile NAME login cd.example.org` (optionally with `--sso`). For an issued API token, pipe it from your secret manager into `argocd-cli --profile NAME auth set-token --token-stdin`, then run `auth check` on the same profile. Tokens keep the validity and permissions granted by the server. Profiles store credentials in mode-0600 files on Unix. Apply Keychain requirements before adopting this draft where OS credential storage is required.
+Interactive setup hides the token and offers completion language and Skill targets. For scripts, pipe the token from your secret manager and supply `--token-stdin --language en --skill-target both`. Successful verification saves and selects the profile. Use `--replace` to update an existing profile, and `--server-crt PATH` for a private CA. A failed optional Skill installation prints its retry command after saving the verified connection.
 
-`profile list`, `profile show`, `config show` and `auth status` report local metadata in a JSON envelope and accept `--raw` and `--out-file`. Native operations retain their upstream output flags and behavior. To remove the local copy, run `profile remove NAME`. It clears the default when removing the selected profile.
+For password or SSO login, run `profile add NAME --url https://cd.example.org`, then `--profile NAME login cd.example.org` (add `--sso` for SSO). Select the default explicitly with `profile use NAME`. `auth login` renews a session. `auth status` describes local expiry, `auth check` queries the server and `auth logout` clears local tokens. Use `--profile NAME auth set-token --token-stdin` to verify and rotate a token. `--config PATH` selects a native Argo CD config. `--config-file PATH` selects a product registry.
 
-## Verification status
+## Credentials and output
 
-This is an initialization draft. The reference inventory and offline tests were run on macOS with official Argo CD v3.5.0. The derived binary still needs its first successful build and execution against the compatibility manifest. Shared CLI conventions awaiting acceptance include language and Skill choices during onboarding, Keychain migration, bilingual five-shell completion and npm distribution. See [contributing](CONTRIBUTING.md).
+New profiles use Keychain on macOS and Secret Service on Linux. For headless use, explicitly choose private plaintext files with `config set credential-store file --allow-plaintext`. An existing profile keeps its backend until an explicit migration. Run `config set credential-store keychain --migrate` to copy, verify, switch references, and clean up. Run the same command again if cleanup is pending. Deleting the current profile clears the default.
+
+Piped management output is JSON with `schemaVersion`, `command`, `data` and `meta`. Use `--raw` for the payload, `-o text` for readable output or `--out-file PATH` for atomic export. `doctor` emits local diagnostics even when unhealthy. `profile add` and `profile remove` accept offline `--dry-run`. Native commands retain upstream flags and output. Use `--timeout-seconds N` for bounded identity checks.
+
+## Completion and Skill
+
+Generate completions for bash, zsh, fish, powershell or elvish. For zsh, run `autoload -Uz compinit && compinit`, then `source <(argocd-cli completion zsh)`, or place the script in an fpath directory as `_argocd-cli` before running compinit. Common command and option descriptions follow `config set language en|zh`.
+
+`skills show` prints the English guide. `skills install --target codex|claude|both` installs the guide and its references. `skills status` reports directories, version and relative file differences. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).

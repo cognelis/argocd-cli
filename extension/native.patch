@@ -1,0 +1,261 @@
+diff --git a/cmd/main.go b/cmd/main.go
+index b138f39..f0b4fa8 100644
+--- a/cmd/main.go
++++ b/cmd/main.go
+@@ -84,11 +84,14 @@ func main() {
+ 		command.SilenceUsage = true
+ 	}
+ 
+-	err := command.Execute()
++	executed, err := command.ExecuteC()
+ 	// if an error is present, try to look for various scenarios
+ 	// such as if the error is from the execution of a normal argocd command,
+ 	// unknown command error or any other.
+ 	if err != nil {
++		if code := cli.ProductCommandError(executed, err); code != 0 {
++			os.Exit(code)
++		}
+ 		errMsg, pluginErr := cli.NewDefaultPluginHandler().HandleCommandExecutionError(err, isArgocdCLI, os.Args)
+ 		if pluginErr != nil {
+ 			os.Stdout.WriteString(errMsg)
+diff --git a/pkg/apiclient/apiclient.go b/pkg/apiclient/apiclient.go
+index ceb8241..b66deab 100644
+--- a/pkg/apiclient/apiclient.go
++++ b/pkg/apiclient/apiclient.go
+@@ -104,6 +104,7 @@ type Client interface {
+ 
+ // ClientOptions hold address, security, and other settings for the API client.
+ type ClientOptions struct {
++	RequestContext       context.Context
+ 	ServerAddr           string
+ 	PlainText            bool
+ 	Insecure             bool
+@@ -132,6 +133,7 @@ type ClientOptions struct {
+ }
+ 
+ type client struct {
++	requestContext  context.Context
+ 	ServerAddr      string
+ 	PlainText       bool
+ 	Insecure        bool
+@@ -154,6 +156,10 @@ type client struct {
+ // NewClient creates a new API client from a set of config options.
+ func NewClient(opts *ClientOptions) (Client, error) {
+ 	var c client
++	c.requestContext = opts.RequestContext
++	if c.requestContext == nil {
++		c.requestContext = context.Background()
++	}
+ 	localCfg, err := localconfig.ReadLocalConfig(opts.ConfigPath)
+ 	if err != nil {
+ 		return nil, err
+@@ -290,14 +296,17 @@ func NewClient(opts *ClientOptions) (Client, error) {
+ 		conn, versionIf, err := c.NewVersionClient()
+ 		if err == nil {
+ 			defer utilio.Close(conn)
+-			_, err = versionIf.Version(context.Background(), &empty.Empty{})
++			_, err = versionIf.Version(c.requestContext, &empty.Empty{})
+ 		}
+ 		if err != nil {
+ 			c.GRPCWeb = true
+-			conn, versionIf := c.NewVersionClientOrDie()
++			conn, versionIf, dialErr := c.NewVersionClient()
++			if dialErr != nil {
++				return nil, dialErr
++			}
+ 			defer utilio.Close(conn)
+ 
+-			_, err := versionIf.Version(context.Background(), &empty.Empty{})
++			_, err := versionIf.Version(c.requestContext, &empty.Empty{})
+ 			if err == nil {
+ 				log.Warnf("Failed to invoke grpc call. Use flag --grpc-web in grpc calls. To avoid this warning message, use flag --grpc-web.")
+ 			} else {
+@@ -446,7 +455,7 @@ func (c *client) redeemRefreshToken() (string, string, error) {
+ 	if err != nil {
+ 		return "", "", err
+ 	}
+-	ctx := oidc.ClientContext(context.Background(), httpClient)
++	ctx := oidc.ClientContext(c.requestContext, httpClient)
+ 	acdSet, err := setIf.Get(ctx, &settingspkg.SettingsQuery{})
+ 	if err != nil {
+ 		return "", "", err
+@@ -587,7 +596,7 @@ func (c *client) ClientOptions() ClientOptions {
+ }
+ 
+ func (c *client) NewRepoClient() (io.Closer, repositorypkg.RepositoryServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -604,7 +613,7 @@ func (c *client) NewRepoClientOrDie() (io.Closer, repositorypkg.RepositoryServic
+ }
+ 
+ func (c *client) NewRepoCredsClient() (io.Closer, repocredspkg.RepoCredsServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -621,7 +630,7 @@ func (c *client) NewRepoCredsClientOrDie() (io.Closer, repocredspkg.RepoCredsSer
+ }
+ 
+ func (c *client) NewCertClient() (io.Closer, certificatepkg.CertificateServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -638,7 +647,7 @@ func (c *client) NewCertClientOrDie() (io.Closer, certificatepkg.CertificateServ
+ }
+ 
+ func (c *client) NewClusterClient() (io.Closer, clusterpkg.ClusterServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -655,7 +664,7 @@ func (c *client) NewClusterClientOrDie() (io.Closer, clusterpkg.ClusterServiceCl
+ }
+ 
+ func (c *client) NewGPGKeyClient() (io.Closer, gpgkeypkg.GPGKeyServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -672,7 +681,7 @@ func (c *client) NewGPGKeyClientOrDie() (io.Closer, gpgkeypkg.GPGKeyServiceClien
+ }
+ 
+ func (c *client) NewApplicationClient() (io.Closer, applicationpkg.ApplicationServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -681,7 +690,7 @@ func (c *client) NewApplicationClient() (io.Closer, applicationpkg.ApplicationSe
+ }
+ 
+ func (c *client) NewApplicationSetClient() (io.Closer, applicationsetpkg.ApplicationSetServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -698,7 +707,7 @@ func (c *client) NewApplicationClientOrDie() (io.Closer, applicationpkg.Applicat
+ }
+ 
+ func (c *client) NewNotificationClient() (io.Closer, notificationpkg.NotificationServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -723,7 +732,7 @@ func (c *client) NewApplicationSetClientOrDie() (io.Closer, applicationsetpkg.Ap
+ }
+ 
+ func (c *client) NewSessionClient() (io.Closer, sessionpkg.SessionServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -740,7 +749,7 @@ func (c *client) NewSessionClientOrDie() (io.Closer, sessionpkg.SessionServiceCl
+ }
+ 
+ func (c *client) NewSettingsClient() (io.Closer, settingspkg.SettingsServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -757,7 +766,7 @@ func (c *client) NewSettingsClientOrDie() (io.Closer, settingspkg.SettingsServic
+ }
+ 
+ func (c *client) NewVersionClient() (io.Closer, versionpkg.VersionServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -774,7 +783,7 @@ func (c *client) NewVersionClientOrDie() (io.Closer, versionpkg.VersionServiceCl
+ }
+ 
+ func (c *client) NewProjectClient() (io.Closer, projectpkg.ProjectServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -791,7 +800,7 @@ func (c *client) NewProjectClientOrDie() (io.Closer, projectpkg.ProjectServiceCl
+ }
+ 
+ func (c *client) NewAccountClient() (io.Closer, accountpkg.AccountServiceClient, error) {
+-	conn, closer, err := c.newConn(context.Background())
++	conn, closer, err := c.newConn(c.requestContext)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+diff --git a/util/grpc/grpc.go b/util/grpc/grpc.go
+index 13ab170..9ad9856 100644
+--- a/util/grpc/grpc.go
++++ b/util/grpc/grpc.go
+@@ -36,8 +36,7 @@ func LoggerRecoveryHandler(log *logrus.Entry) recovery.RecoveryHandlerFunc {
+ // connection will be insecure (plain-text).
+ // Lifted from: https://github.com/fullstorydev/grpcurl/blob/master/grpcurl.go
+ func BlockingNewClient(ctx context.Context, network, address string, creds credentials.TransportCredentials, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
+-	proxyDialer := proxy.FromEnvironment()
+-	rawConn, err := proxyDialer.Dial(network, address)
++	rawConn, err := proxy.Dial(ctx, network, address)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("error dial proxy: %w", err)
+ 	}
+@@ -65,6 +64,7 @@ func BlockingNewClient(ctx context.Context, network, address string, creds crede
+ 
+ 	conn.Connect()
+ 	if err := waitForReady(ctx, conn); err != nil {
++		conn.Close()
+ 		return nil, fmt.Errorf("gRPC connection not ready: %w", err)
+ 	}
+ 
+diff --git a/util/localconfig/localconfig.go b/util/localconfig/localconfig.go
+index e3b061b..cbeb886 100644
+--- a/util/localconfig/localconfig.go
++++ b/util/localconfig/localconfig.go
+@@ -76,8 +76,16 @@ func (u *User) Claims() (jwt.MapClaims, error) {
+ 	return claims, nil
+ }
+ 
++// Profile callbacks apply only to the isolated path selected for this invocation.
++var ProfilePath string
++var ProfileRead func() (*LocalConfig, error)
++var ProfileWrite func(LocalConfig) error
++
+ // ReadLocalConfig loads up the local configuration file. Returns nil if config does not exist
+ func ReadLocalConfig(path string) (*LocalConfig, error) {
++	if ProfileRead != nil && path == ProfilePath {
++		return ProfileRead()
++	}
+ 	var err error
+ 	var localconfig LocalConfig
+ 
+@@ -115,6 +123,9 @@ func ValidateLocalConfig(config LocalConfig) error {
+ 
+ // WriteLocalConfig writes a new local configuration file.
+ func WriteLocalConfig(localconfig LocalConfig, configPath string) error {
++	if ProfileWrite != nil && configPath == ProfilePath {
++		return ProfileWrite(localconfig)
++	}
+ 	err := os.MkdirAll(path.Dir(configPath), os.ModePerm)
+ 	if err != nil {
+ 		return err
+@@ -123,6 +134,9 @@ func WriteLocalConfig(localconfig LocalConfig, configPath string) error {
+ }
+ 
+ func DeleteLocalConfig(configPath string) error {
++	if ProfileWrite != nil && configPath == ProfilePath {
++		return ProfileWrite(LocalConfig{})
++	}
+ 	_, err := os.Stat(configPath)
+ 	if os.IsNotExist(err) {
+ 		return err

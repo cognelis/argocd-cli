@@ -6,3 +6,7 @@
 - Add isolated profiles, session status, native identity checks and profile-specific token input.
 - Bundle an English Argo CD Agent Skill for Codex and Claude Code.
 - Configure each profile directly with its server URL and credentials. Use `init --url` or `profile add` for new environments. Existing saved profiles remain usable.
+- Build the pinned UI with pnpm and verify native login, renewal and token rotation against a disposable Argo CD session service.
+- Add verified initialization with language and Skill choices, bilingual common completion descriptions, five shell generators, atomic exports and offline profile previews.
+- Default new profiles to the OS credential store. Existing file profiles remain readable. Explicitly enable plaintext files with `config set credential-store file --allow-plaintext` or migrate with `config set credential-store keychain --migrate`.
+- Ship a platform-specific offline npm archive with the native CLI, plugin manifests and Skill references. Release automation builds macOS and Linux x64/ARM64 packages from version tags.

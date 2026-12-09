@@ -2,34 +2,46 @@
 
 [English](README.md)
 
-独立的 Argo CD 多 profile 客户端。构建时把 profile 和 Skill 命令加入官方 v3.5.0 的 Go 命令树，生成单个原生二进制。应用管理、集群管理、管理员操作、交互式和流式命令均走上游实现。
+支持多 profile 的原生 Argo CD v3.5.0 客户端，随包提供英文 Agent Skill。官方命令直接在进程内运行，包括交互、流式和直连 Kubernetes 的操作。
 
-## 构建与验收
+## 安装
 
-需要 Python 3.9+、Git、Make、上游 go.mod 要求的 Go，以及上游 UI 构建所需的 Node、Corepack 和 Yarn。运行下列命令会拉取固定提交的源码和依赖。已有上游仓库时可以加 `--upstream /path/to/argo-cd`。
+从本项目的 GitHub Releases 下载与系统、CPU 匹配的 npm 压缩包和 `SHA256SUMS`。核对压缩包校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill，支持离线安装。
+
+```sh
+npm install --global ./argocd-cli-0.1.0-darwin-arm64.tgz
+argocd-cli --version
+```
+
+发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
 ```sh
 python3 scripts/build.py
-./dist/argocd-cli --version
+python3 scripts/package.py dist/argocd-cli
 ```
 
-构建脚本在临时副本中运行 Go 回归、169 个官方命令路径的兼容性检查和隔离环境安装后入口测试。成功产物为 `dist/argocd-cli`，可放到 PATH 目录使用。
-
-## 配置环境
-
-为每个环境运行一次初始化，输入服务器地址和 API token。交互终端隐藏 token，脚本可通过 `--token-stdin` 传入。服务端验证成功后保存并激活该 profile。
+## 连接与切换
 
 ```sh
 argocd-cli --profile test init --url https://test.example.org
 argocd-cli --profile prod init --url https://prod.example.org
+argocd-cli --profile test auth check
 argocd-cli --profile test app list -o json
 argocd-cli profile use test
 ```
 
-首次连接新环境可用 `profile add NAME --url https://cd.example.org`，然后运行 `--profile NAME login cd.example.org`，需要 SSO 时加 `--sso`。已有服务端签发的 API token 时，可以从凭据管理器通过管道传给 `argocd-cli --profile NAME auth set-token --token-stdin`，再用同一 profile 运行 `auth check`。服务端决定凭据的有效期和权限。当前草稿用 Unix 0600 私有文件保存凭据。
+交互初始化隐藏 token，支持选择补全语言和 Skill 安装目标。脚本可从凭据管理器通过管道输入 token，传入 `--token-stdin --language zh --skill-target both`。身份验证通过后保存并选中 profile。更新已有项时加 `--replace`，私有 CA 用 `--server-crt PATH` 指定。若 Skill 安装失败，已验证的连接会保留，错误信息给出重试命令。
 
-`profile list`、`profile show`、`config show` 和 `auth status` 返回本地元数据，支持通用 JSON 信封、`--raw` 和 `--out-file`。官方子命令保留原来的输出参数。`profile remove NAME` 删除本地副本，删除当前 profile 后清空默认选择。
+密码或 SSO 登录先执行 `profile add NAME --url https://cd.example.org`，随后运行 `--profile NAME login cd.example.org`，SSO 加 `--sso`。`profile use NAME` 显式选择默认项。`auth login` 续期，`auth status` 检查本地有效期，`auth check` 验证服务端身份，`auth logout` 清除本地 token。轮换 token 使用 `--profile NAME auth set-token --token-stdin`。`--config-file PATH` 选择产品配置，`--config PATH` 选择原生 Argo CD 配置。
 
-## 当前进度
+## 凭据与输出
 
-工程处于初始化阶段。已在 macOS 官方 v3.5.0 上提取兼容性基线并运行离线测试，派生二进制还需完成首次构建和验收。初始化中的语言与 Skill 选择、钥匙串迁移、五种 shell 双语补全和 npm 分发仍待对齐。参见[贡献说明](CONTRIBUTING.md)。
+新 profile 默认使用 macOS 钥匙串或 Linux Secret Service。无桌面环境时可执行 `config set credential-store file --allow-plaintext`，明确选择私有明文文件。已有 profile 继续使用原后端。运行 `config set credential-store keychain --migrate` 可复制并读回验证，切换全部引用后再清理旧副本。如果清理未完成，可重复同一命令。删除当前 profile 后清空默认选择。
+
+管理命令在管道中默认输出含 `schemaVersion`、`command`、`data`、`meta` 的 JSON。`--raw` 只输出数据，`-o text` 使用文本，`--out-file PATH` 原子导出。`doctor` 在诊断失败时也输出结果。`profile add` 和 `profile remove` 支持离线 `--dry-run`。官方命令保留上游参数和输出。身份检查可用 `--timeout-seconds N` 设置时限。
+
+## 补全与 Skill
+
+支持 bash、zsh、fish、powershell、elvish。在 zsh 执行 `autoload -Uz compinit && compinit` 后可用 `source <(argocd-cli completion zsh)`，也可在执行 compinit 前把脚本存到 fpath 中的 `_argocd-cli`。通用命令与选项说明随 `config set language en|zh` 切换。
+
+`skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 显示版本、目标目录和相对文件差异。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。

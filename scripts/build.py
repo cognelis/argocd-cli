@@ -1,5 +1,6 @@
 """Build the pinned Argo CD CLI in a disposable source checkout."""
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,8 +11,8 @@ TAG = "v3.5.0"
 URL = "https://github.com/argoproj/argo-cd.git"
 
 
-def run(*args, cwd=None):
-    subprocess.run(args, cwd=cwd, check=True)
+def run(*args, cwd=None, env=None):
+    subprocess.run(args, cwd=cwd, check=True, env=env)
 
 
 def extend(source):
@@ -28,7 +29,8 @@ def extend(source):
     path.write_text(text[:start] + body + text[end:])
     for file in (ROOT / "extension").glob("*.go"):
         shutil.copyfile(file, package / ("product_" + file.name))
-    shutil.copyfile(ROOT / "skills/argocd-cli/SKILL.md", package / "product_skill.md")
+    shutil.copytree(ROOT / "skills/argocd-cli", package / "product_skill", dirs_exist_ok=True)
+    shutil.copyfile(ROOT / "extension/completion.tsv", package / "product_completion.tsv")
 
 
 def main():
@@ -46,16 +48,18 @@ def main():
             run("git", "clone", "--depth=1", "--branch", TAG, URL, str(source))
         run("git", "checkout", "--detach", REVISION, cwd=source)
         extend(source)
+        for patch in ("dependencies.patch", "native.patch"):
+            run("git", "apply", "--whitespace=nowarn", str(ROOT / "extension" / patch), cwd=source)
         # Upstream embeds UI artifacts in packages imported by the admin commands.
         run("make", "dep-ui-local", cwd=source)
-        run("yarn", "--cwd", "ui", "build", cwd=source)
+        run("pnpm", "run", "build", cwd=source / "ui", env=dict(os.environ, NODE_ENV="production", NODE_ONLINE_ENV="online"))
         run("gofmt", "-w", *sorted(str(f) for f in (source/"cmd/argocd/commands").glob("product_*.go")))
-        run("go", "test", "./cmd/argocd/commands", "-run", "^TestProduct", cwd=source)
-        run("make", "cli-local", "GIT_TAG=" + TAG, cwd=source)
+        run("make", "argocd-all", "BIN_NAME=argocd-cli", "GIT_TAG=" + TAG, cwd=source)
         dist = ROOT / "dist"
         dist.mkdir(exist_ok=True)
-        shutil.copy2(source / "dist/argocd", dist / ".argocd-cli.tmp")
-        candidate = dist / ".argocd-cli.tmp"
+        candidate = source / "dist/argocd-cli"
+        run("go", "test", "./cmd/argocd/commands", "-run", "^TestProduct", "-count=1", cwd=source,
+            env=dict(os.environ, PRODUCT_TEST_BINARY=str(candidate)))
         run("python3", str(ROOT/"scripts/compatibility.py"), "verify", str(candidate), str(ROOT/"testdata/upstream-v3.5.0.json"))
         run("python3", str(ROOT/"scripts/smoke.py"), str(candidate))
         candidate.replace(dist / "argocd-cli")

@@ -24,7 +24,7 @@ class OfflineTests(unittest.TestCase):
             build.extend(Path(tmp))
             self.assertIn("addProfileCommands(command, &clientOpts)",root.read_text())
             self.assertTrue(root.read_text().endswith(tail))
-            self.assertEqual((path / "product_skill.md").read_bytes(),(ROOT/"skills/argocd-cli/SKILL.md").read_bytes())
+            self.assertEqual((path / "product_skill/SKILL.md").read_bytes(),(ROOT/"skills/argocd-cli/SKILL.md").read_bytes())
             root.write_text("func NewCommand() *cobra.Command {\n\treturn next\n}\n")
             with self.assertRaises(RuntimeError):
                 build.extend(Path(tmp))

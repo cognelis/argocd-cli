@@ -1,31 +1,36 @@
 package commands
 
 import (
-	_ "embed"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
+	"reflect"
+	"time"
 
-	"github.com/spf13/cobra"
-	"sigs.k8s.io/yaml"
 	argocdclient "github.com/argoproj/argo-cd/v3/pkg/apiclient"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"sigs.k8s.io/yaml"
 )
-
-//go:embed product_skill.md
-var productSkill []byte
 
 const productVersion = "0.1.0"
 
 func productCmd(use, short string, count int, run func(*cobra.Command, []string) error) *cobra.Command {
-	return &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(count), RunE: run}
+	return &cobra.Command{Use: use, Short: short, Args: func(c *cobra.Command, a []string) error {
+		if err := cobra.ExactArgs(count)(c, a); err != nil {
+			return productUsage(err.Error())
+		}
+		return nil
+	}, RunE: run}
 }
 
 func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	root.Use = "argocd-cli"
 	var name string
+	var seconds int
+	root.PersistentFlags().IntVar(&seconds, "timeout-seconds", 30, "Request timeout in seconds (1-600)")
 	var store productStore
 	configHome := os.Getenv("XDG_CONFIG_HOME")
 	if configHome == "" {
@@ -38,6 +43,10 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	}
 	root.PersistentFlags().StringVar(&store.Path, "config-file", defaultConfig, "Product profile registry")
 	root.PersistentFlags().StringVar(&name, "profile", "", "Use this profile for one invocation")
+	for _, key := range []string{"profile", "timeout-seconds", "config-file"} {
+		f := root.PersistentFlags().Lookup(key)
+		f.Value = &productOnce{Value: f.Value}
+	}
 	selected := func() (string, error) {
 		if name != "" {
 			return name, nil
@@ -57,33 +66,19 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	profiles := &cobra.Command{Use: "profile", Short: "Manage isolated Argo CD sessions"}
 	config := &cobra.Command{Use: "config", Short: "Inspect profile configuration"}
 	list := func(cmd *cobra.Command, _ []string) error {
-		current, err := store.current()
+		st, err := store.state()
 		if err != nil {
 			return err
 		}
-		entries, err := os.ReadDir(store.dir())
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
 		items := []productInfo{}
-		for _, entry := range entries {
-			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(store.dir(), entry.Name(), "name"))
-			if err != nil {
-				return err
-			}
-			item, err := store.info(string(b))
+		for _, name := range st.names() {
+			item, err := store.info(name)
 			if err != nil {
 				return err
 			}
 			items = append(items, item)
 		}
-		sort.Slice(items, func(i, j int) bool {
-			return items[i].Name < items[j].Name
-		})
-		return productOutput(cmd, map[string]any{"current": current, "profiles": items})
+		return productOutput(cmd, map[string]any{"current": st.Current, "profiles": items, "language": st.Language, "credentialStore": st.Backend})
 	}
 	show := func(cmd *cobra.Command, _ []string) error {
 		item, err := resolve()
@@ -93,21 +88,36 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		return productOutput(cmd, item)
 	}
 	profiles.AddCommand(productCmd("list", "List profiles and local session expiry", 0, list))
-	profiles.AddCommand(productCmd("show", "Show selected profile", 0, show))
-	config.AddCommand(productCmd("show", "Show profiles and default", 0, list))
-	config.AddCommand(productCmd("path", "Print registry path", 0, func(cmd *cobra.Command, _ []string) error {
-		_, err := fmt.Fprintln(cmd.OutOrStdout(), store.Path)
-		return err
-	}))
-	profiles.AddCommand(productCmd("use NAME", "Select the default profile", 1, func(cmd *cobra.Command, args []string) error {
-		if _, err := store.info(args[0]); err != nil {
+	profileShow := productCmd("show [NAME]", "Show selected profile", 0, func(c *cobra.Command, a []string) error {
+		if len(a) == 0 {
+			return show(c, a)
+		}
+		item, err := store.info(a[0])
+		if err != nil {
 			return err
 		}
+		return productOutput(c, item)
+	})
+	profileShow.Args = func(c *cobra.Command, a []string) error {
+		if len(a) > 1 {
+			return productUsage("profile show accepts one name")
+		}
+		return nil
+	}
+	profiles.AddCommand(profileShow)
+	config.AddCommand(productCmd("show", "Show profiles and default", 0, list))
+	config.AddCommand(productCmd("path", "Print registry path", 0, func(cmd *cobra.Command, _ []string) error {
+		return productOutput(cmd, map[string]string{"path": store.Path})
+	}))
+	use := func(cmd *cobra.Command, args []string) error {
 		if err := store.use(args[0]); err != nil {
 			return err
 		}
 		return productOutput(cmd, map[string]string{"current": args[0]})
-	}))
+	}
+	for _, g := range []*cobra.Command{profiles, config} {
+		g.AddCommand(productCmd("use NAME", "Select the default profile", 1, use))
+	}
 	var address string
 	create := productCmd("add NAME", "Create a profile for an HTTPS Argo CD server", 1, func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -115,15 +125,28 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		if err != nil {
 			return err
 		}
+		if _, err := store.profile(args[0]); err != nil {
+			return productUsage(err.Error())
+		}
+		if dry, _ := cmd.Flags().GetBool("dry-run"); dry {
+			return productOutput(cmd, map[string]any{"executed": false, "name": name, "server": cfg.Servers[0]["server"]})
+		}
 		if err := store.add(name, cfg); err != nil {
 			return err
 		}
 		return productOutput(cmd, map[string]any{"name": name, "server": cfg.Servers[0]["server"]})
 	})
+	create.Flags().Bool("dry-run", false, "Preview profile creation offline")
 	create.Flags().StringVar(&address, "url", "", "HTTPS server URL")
 	_ = create.MarkFlagRequired("url")
 	profiles.AddCommand(create)
 	profiles.AddCommand(productCmd("remove NAME", "Remove the saved local profile", 1, func(cmd *cobra.Command, args []string) error {
+		if _, err := store.profile(args[0]); err != nil {
+			return productUsage(err.Error())
+		}
+		if dry, _ := cmd.Flags().GetBool("dry-run"); dry {
+			return productOutput(cmd, map[string]any{"executed": false, "name": args[0]})
+		}
 		if err := store.remove(args[0]); err != nil {
 			return err
 		}
@@ -135,16 +158,53 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	login.Use = "login"
 	login.Short = "Renew the selected session"
 	auth.AddCommand(login)
-	identityGroup := NewAccountCommand(opts)
-	check, _, err := identityGroup.Find([]string{"get-user-info"})
-	if err != nil || check.Name() != "get-user-info" {
-		panic("upstream account get-user-info command missing")
-	}
-	identityGroup.RemoveCommand(check)
-	check.Use = "check"
-	check.Aliases = nil
-	check.Short = "Check the current identity with the server"
+	check := productCmd("check", "Verify the identity with the server", 0, func(cmd *cobra.Command, _ []string) error {
+		value, err := selected()
+		if err != nil {
+			return err
+		}
+		ref, body, err := store.read(value)
+		if err != nil {
+			return err
+		}
+		var cfg productNative
+		if err := yaml.Unmarshal(body, &cfg); err != nil {
+			return errors.New("invalid profile")
+		}
+		checked, identity, err := productValidate(cmd.Context(), cfg)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(checked.Users, cfg.Users) {
+			if err := store.put(value, checked, &ref, false, ""); err != nil {
+				return err
+			}
+		}
+		return productOutput(cmd, map[string]any{"name": value, "username": identity.Username, "loggedIn": identity.LoggedIn})
+	})
 	auth.AddCommand(check)
+	auth.AddCommand(productCmd("logout", "Remove credentials from the selected local profile", 0, func(cmd *cobra.Command, _ []string) error {
+		n, err := selected()
+		if err != nil {
+			return err
+		}
+		ref, b, err := store.read(n)
+		if err != nil {
+			return err
+		}
+		var cfg productNative
+		if err := yaml.Unmarshal(b, &cfg); err != nil {
+			return errors.New("invalid profile")
+		}
+		for _, u := range cfg.Users {
+			delete(u, "auth-token")
+			delete(u, "refresh-token")
+		}
+		if err := store.put(n, cfg, &ref, false, ""); err != nil {
+			return err
+		}
+		return productOutput(cmd, map[string]string{"name": n, "status": "missing"})
+	}))
 	var tokenStdin bool
 	token := productCmd("set-token", "Save an existing Argo CD API token for one profile", 0, func(cmd *cobra.Command, _ []string) error {
 		if !tokenStdin {
@@ -154,13 +214,13 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		if err != nil {
 			return err
 		}
-		path, err := store.profile(item.Name)
+		ref, b, err := store.read(item.Name)
 		if err != nil {
 			return err
 		}
-		cfg, err := productRead(path)
-		if err != nil {
-			return err
+		var cfg productNative
+		if err := yaml.Unmarshal(b, &cfg); err != nil {
+			return errors.New("invalid profile")
 		}
 		value, err := productToken(cmd.InOrStdin())
 		if err != nil {
@@ -177,33 +237,56 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		}
 		u["auth-token"] = value
 		delete(u, "refresh-token")
-		cfg, err = productValidate(cmd.Context(), cfg, 30)
-		if err != nil { return err }
-		body, err := yaml.Marshal(cfg)
+		cfg, _, err = productValidate(cmd.Context(), cfg)
 		if err != nil {
 			return err
 		}
-		if err := productWrite(path, body); err != nil {
+		if err := store.put(item.Name, cfg, &ref, false, ""); err != nil {
 			return err
 		}
-		return productOutput(cmd, map[string]string{"name": item.Name, "source": "file"})
+		return productOutput(cmd, map[string]string{"name": item.Name, "source": ref.Backend})
 	})
 	token.Flags().BoolVar(&tokenStdin, "token-stdin", false, "Read a token from standard input")
 	auth.AddCommand(token)
+	config.AddCommand(productConfigSet(&store))
 	skills := productSkills()
+	completion, _, _ := root.Find([]string{"completion"})
+	productCompletion(completion, &store)
+	remove, _, _ := profiles.Find([]string{"remove"})
+	remove.Flags().Bool("dry-run", false, "Preview profile removal offline")
 	doctor := productCmd("doctor", "Check local profile configuration and expiry", 0, func(cmd *cobra.Command, _ []string) error {
 		return productDoctor(cmd, store, name)
 	})
-	for _, group := range []*cobra.Command{profiles, config, auth, skills} {
-		for _, child := range group.Commands() {
-			if child.RunE != nil && child != check && child != login && child.Name() != "path" && !(group == skills && child.Name() == "show") {
-				productOutputFlags(child)
-			}
-		}
-	}
-	productOutputFlags(doctor)
 	initCmd := productInit(&store, &name)
 	root.AddCommand(profiles, config, auth, skills, doctor, initCmd)
+	for _, cmd := range append(append(append(append(profiles.Commands(), config.Commands()...), auth.Commands()...), skills.Commands()...), doctor, initCmd, completion) {
+		if cmd == login {
+			continue
+		}
+		productOutputFlags(cmd)
+		cmd.Annotations = map[string]string{"product": "true"}
+		cmd.Flags().VisitAll(func(f *pflag.Flag) { f.Value = &productOnce{Value: f.Value} })
+		cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return productUsage(err.Error()) })
+	}
+	for _, g := range []*cobra.Command{profiles, config, skills, auth} {
+		g.Annotations = map[string]string{"product": "true"}
+		g.Args = func(c *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return productUsage("unknown subcommand for " + c.Name())
+			}
+			return nil
+		}
+		g.RunE = func(c *cobra.Command, args []string) error {
+			if c == profiles || c == config {
+				return list(c, args)
+			}
+			return c.Help()
+		}
+		if g == profiles || g == config {
+			productOutputFlags(g)
+		}
+	}
+	productCompletions(root, &store)
 	// Apply the config before upstream persistent pre-runs (including core mode).
 	// Preserve the nearest inherited persistent hook under Cobra's default semantics.
 	var bind func(*cobra.Command, func(*cobra.Command, []string) error)
@@ -224,32 +307,85 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 			return
 		}
 		c.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-			management := cmd == initCmd || cmd.Parent() == profiles || cmd.Parent() == config || cmd.Parent() != nil && cmd.Parent().Name() == "skills" || cmd == root || cmd.Name() == "status" && cmd.Parent() == auth
-			if !management {
-				// An explicit native config is always available for upstream scripts.
-				if name != "" && root.PersistentFlags().Changed("config") {
+			managed := cmd.Annotations["product"] == "true"
+			if root.PersistentFlags().Changed("profile") && name == "" {
+				return productUsage("empty profile name")
+			}
+			if managed && name != "" && cmd != initCmd {
+				dry, _ := cmd.Flags().GetBool("dry-run")
+				if !dry {
+					st, err := store.state()
+					if err != nil {
+						return err
+					}
+					if _, ok := st.Profiles[name]; !ok {
+						return fmt.Errorf("unknown profile %q", name)
+					}
+				}
+			}
+			if seconds < 1 || seconds > 600 {
+				return productUsage("--timeout-seconds must be between 1 and 600")
+			}
+			if root.PersistentFlags().Changed("timeout-seconds") || cmd == check || cmd == token {
+				ctx, cancel := context.WithTimeout(cmd.Context(), time.Duration(seconds)*time.Second)
+				cmd.SetContext(ctx)
+				opts.RequestContext = ctx
+				old := cmd.PostRunE
+				cmd.PostRunE = func(c *cobra.Command, a []string) error {
+					defer cancel()
+					if old != nil {
+						return old(c, a)
+					}
+					if c.PostRun != nil {
+						c.PostRun(c, a)
+					}
+					return nil
+				}
+			}
+			if managed && (cmd == initCmd || cmd == check || cmd == token) {
+				productClearEnv()
+			}
+			if !managed && cmd != root {
+				nativeConfig := root.PersistentFlags().Changed("config")
+				if name != "" && nativeConfig {
 					return errors.New("choose either --profile or --config")
 				}
-				if !root.PersistentFlags().Changed("config") {
+				if !nativeConfig {
 					value, err := selected()
 					if err != nil {
 						return err
 					}
-					if value == "" && cmd.Parent() == auth {
-						return errors.New("choose a profile with --profile NAME or profile use NAME")
+					if value == "" && cmd == login {
+						return errors.New("choose a profile")
 					}
 					if value != "" {
-						if opts.ServerAddr != "" || root.PersistentFlags().Changed("argocd-context") {
-							return errors.New("a selected profile supplies the server and context; use --config for a native override")
-						}
-						path, err := store.profile(value)
-						if err != nil {
+						if err := store.bindNative(value); err != nil {
 							return err
 						}
-						if _, err := os.Stat(path); err != nil {
-							return fmt.Errorf("profile %q is unavailable: %w", value, err)
+						for _, flag := range []string{"server", "argocd-context", "auth-token"} {
+							if root.PersistentFlags().Changed(flag) {
+								return fmt.Errorf("selected profile conflicts with --%s", flag)
+							}
 						}
-						opts.ConfigPath = path
+						productClearEnv()
+						opts.AuthToken = ""
+						opts.ServerAddr = ""
+						opts.ConfigPath, _ = store.profile(value)
+						if err := os.MkdirAll(filepath.Dir(opts.ConfigPath), 0700); err != nil {
+							return err
+						}
+						if err := os.Setenv("ARGOCD_CONFIG_DIR", filepath.Dir(opts.ConfigPath)); err != nil {
+							return err
+						}
+						if cmd.Name() == "login" && cmd.Parent() == root && len(args) == 1 {
+							info, err := store.info(value)
+							if err != nil {
+								return err
+							}
+							if info.Server != "" && info.Server != args[0] {
+								return errors.New("login server differs from selected profile")
+							}
+						}
 					}
 				}
 			}
@@ -268,83 +404,7 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	}
 }
 
-func productSkills() *cobra.Command {
-	group := &cobra.Command{Use: "skills", Aliases: []string{"skill"}, Short: "Inspect and install the bundled Agent Skill"}
-	group.AddCommand(productCmd("show", "Print the bundled English Skill", 0, func(cmd *cobra.Command, _ []string) error {
-		_, err := cmd.OutOrStdout().Write(productSkill)
-		return err
-	}))
-	for _, action := range []string{"install", "status"} {
-		var target string
-		cmd := productCmd(action, action + " bundled Skill", 0, func(cmd *cobra.Command, _ []string) error {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return err
-			}
-			targets := []string{target}
-			if target == "both" {
-				targets = []string{"codex", "claude"}
-			}
-			state := map[string]string{}
-			paths := map[string]string{}
-			for _, name := range targets {
-				var base string
-				switch name {
-					case "codex":
-						base = os.Getenv("CODEX_HOME")
-						if base == "" {
-							base = filepath.Join(home, ".codex")
-						}
-				case "claude":
-						base = os.Getenv("CLAUDE_CONFIG_DIR")
-						if base == "" {
-							base = filepath.Join(home, ".claude")
-						}
-				default:
-						return fmt.Errorf("unknown skill target %q", name)
-				}
-				dir := filepath.Join(base, "skills", "argocd-cli")
-				path := filepath.Join(dir, "SKILL.md")
-				for _, p := range []string{filepath.Join(base, "skills"), dir, path} {
-					s, err := os.Lstat(p)
-					if errors.Is(err, os.ErrNotExist) {
-						continue
-					}
-					if err != nil {
-						return err
-					}
-					if s.Mode() & os.ModeSymlink != 0 {
-						return fmt.Errorf("symbolic link at %s", p)
-					}
-					if (p == path && !s.Mode().IsRegular()) || (p != path && !s.IsDir()) {
-						return fmt.Errorf("unexpected file at %s", p)
-					}
-				}
-				b, err := os.ReadFile(path)
-				switch {
-					case errors.Is(err, os.ErrNotExist):
-						state[name] = "missing"
-				case err != nil:
-						return err
-				case string(b) == string(productSkill):
-						state[name] = "current"
-				default:
-						state[name] = "modified"
-				}
-				paths[name] = path
-			}
-			if cmd.Name() == "install" {
-				for _, name := range targets {
-					if err := productWrite(paths[name], productSkill); err != nil {
-						return err
-					}
-					state[name] = "current"
-				}
-			}
-			return productOutput(cmd, map[string]any{"version": productVersion, "targets": state, "files": paths})
-		})
-		cmd.Flags().StringVar(&target, "target", "both", "codex, claude or both")
-		group.AddCommand(cmd)
-	}
-	return group
+func productClearEnv() {
+	os.Unsetenv(argocdclient.EnvArgoCDServer)
+	os.Unsetenv(argocdclient.EnvArgoCDAuthToken)
 }
