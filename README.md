@@ -12,6 +12,8 @@ Use `app sync --preview-changes` to review a sync and `app diff` to compare desi
 
 `admin export -o backup.yaml` writes a private backup. Preview a restore with `admin import backup.yaml --dry-run`. Use `admin settings rbac can` with `--policy-file` to check a local policy or `--namespace` to query a Kubernetes ConfigMap. The quiet check returns 0 for an allowed request and 1 for a denial.
 
+Use `admin settings validate --argocd-cm-path FILE` to check local settings. The `resource-overrides` commands evaluate resource health, ignored fields and action previews against a manifest. Add `--load-cluster-settings` to read the configuration from Kubernetes.
+
 ## Install
 
 Install from the public npm registry with Node.js 22.15 or newer. The small npm package downloads one matching native archive from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Subsequent commands work offline.

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/cognelis/argocd-cli/native/patchschema"
 	jsonpatch "github.com/evanphx/json-patch/v5"
@@ -57,10 +58,10 @@ func appDiffRules(c *cobra.Command, p *profileAPI, app applicationRow) ([]appIgn
 		}
 		group, kind, ok := strings.Cut(key, "/")
 		if !ok {
-			if key != "all" {
-				continue
+			group, kind = "", key
+			if key == "all" {
+				group, kind = "*", "*"
 			}
-			group, kind = "*", "*"
 		}
 		rule.Group, rule.Kind = group, kind
 		rules = append(rules, rule)
@@ -103,7 +104,10 @@ func ignoreAppFields(c *cobra.Command, obj map[string]any, rule appIgnoreRule) (
 			return nil, err
 		}
 	}
-	duration, _ := c.Flags().GetDuration("ignore-normalizer-jq-execution-timeout")
+	duration := time.Second
+	if c.Flags().Lookup("ignore-normalizer-jq-execution-timeout") != nil {
+		duration, _ = c.Flags().GetDuration("ignore-normalizer-jq-execution-timeout")
+	}
 	for _, expr := range rule.JQPathExpressions {
 		parsed, err := gojq.Parse("del(" + expr + ")")
 		if err != nil {

@@ -31,3 +31,5 @@ For standalone-client development, build with `go build -o .build/native-cli ./c
 Both executables run against the official generated services through a REST-only gateway, an HTTP/2 gRPC server and a gRPC-Web-only ingress. The integration checks use disposable profiles, projects and credentials. They exercise reads and writes, resource-version watches and reconnection, scope selection and integer precision. No live cluster is needed for this gate.
 
 The local application diff uses compact Kubernetes strategic-merge metadata. Regenerate it from the pinned Kubernetes v1.36.1 OpenAPI specifications with `python3 scripts/patch-schema.py PATH_TO_KUBERNETES/api/openapi-spec/v3`.
+
+`python3 scripts/resource-rules.py PATH_TO_PINNED_CHECKOUT` refreshes the GitOps Engine health rules and compressed resource Lua scripts. The standalone evaluator uses these domain rules without linking the Argo CD API server.
