@@ -12,6 +12,7 @@ import (
 )
 
 func addNativeAdminSpecs(root *cobra.Command) {
+	addAdminAppSpec(root)
 	for _, kind := range []string{"repo", "proj"} {
 		parent := nativeGroup(root, "admin "+kind)
 		// Use the same option parser as the remote create operation for manifest generation.
@@ -62,10 +63,7 @@ func addNativeAdminSpecs(root *cobra.Command) {
 				if err != nil {
 					return err
 				}
-				meta := obj["metadata"].(map[string]any)
-				delete(meta, "namespace")
-				delete(meta, "creationTimestamp")
-				delete(obj, "status")
+				cleanGeneratedManifest(obj)
 				return writeGeneratedSpec(c, obj, file, original)
 			}
 		}
@@ -74,6 +72,13 @@ func addNativeAdminSpecs(root *cobra.Command) {
 		}
 		parent.AddCommand(c)
 	}
+}
+
+func cleanGeneratedManifest(obj map[string]any) {
+	meta, _ := obj["metadata"].(map[string]any)
+	delete(meta, "namespace")
+	delete(meta, "creationTimestamp")
+	delete(obj, "status")
 }
 
 func writeGeneratedSpec(c *cobra.Command, obj any, file string, original []byte) error {

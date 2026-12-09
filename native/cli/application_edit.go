@@ -120,7 +120,7 @@ func nativeAppEdits() []nativeAction {
 	for _, c := range []*cobra.Command{remove, approve} {
 		c.Flags().StringP("app-namespace", "N", "", "Namespace of the application")
 	}
-	return []nativeAction{nativeEditCommand(false), {remove, updateAppSourceOrApproval}, {approve, updateAppSourceOrApproval}}
+	return []nativeAction{nativeEditCommand(false), nativeUnsetSource(), {remove, updateAppSourceOrApproval}, {approve, updateAppSourceOrApproval}}
 }
 func updateAppSourceOrApproval(c *cobra.Command, args []string, p *profileAPI) error {
 	q := applicationQuery(c, args[0])
@@ -134,17 +134,9 @@ func updateAppSourceOrApproval(c *cobra.Command, args []string, p *profileAPI) e
 		if !ok || len(sources) < 2 {
 			return errors.New("the application must retain at least one source")
 		}
-		f := c.Flags()
-		pos, _ := f.GetInt("source-position")
-		name, _ := f.GetString("source-name")
-		if name != "" {
-			if f.Changed("source-position") {
-				return errors.New("choose one of --source-name and --source-position")
-			}
-			pos = slices.IndexFunc(sources, func(value any) bool { s, _ := value.(map[string]any); return s["name"] == name }) + 1
-		}
-		if pos <= 0 || pos > len(sources) {
-			return errors.New("select a valid source name or position")
+		index, err := sourceIndex(c, sources)
+		if err != nil {
+			return err
 		}
 		yes, err := confirmAction(c, "Are you sure you want to delete the source? [y/n] ")
 		if err != nil {
@@ -154,8 +146,10 @@ func updateAppSourceOrApproval(c *cobra.Command, args []string, p *profileAPI) e
 			fmt.Fprintln(c.OutOrStdout(), "The command to delete the source was cancelled")
 			return nil
 		}
-		spec["sources"] = slices.Delete(sources, pos-1, pos)
-		err = p.client.Invoke(c.Context(), applicationService+"UpdateSpec", p.token, map[string]any{"name": q["name"], "appNamespace": q["appNamespace"], "spec": spec}, nil)
+		spec["sources"] = slices.Delete(sources, index, index+1)
+		if err := p.client.Invoke(c.Context(), applicationService+"UpdateSpec", p.token, map[string]any{"name": q["name"], "appNamespace": q["appNamespace"], "spec": spec}, nil); err != nil {
+			return err
+		}
 	} else {
 		meta := obj["metadata"].(map[string]any)
 		annotations, ok := meta["annotations"].(map[string]any)

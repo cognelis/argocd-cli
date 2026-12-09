@@ -199,6 +199,32 @@ func showAppSet(c *cobra.Command, raw json.RawMessage) error {
 }
 
 // Parse all input before issuing the first write, including multi-document YAML.
+func nativeManifestDocuments(data []byte) ([]map[string]any, error) {
+	var docs []map[string]any
+	dec := yaml2.NewDecoder(bytes.NewReader(data))
+	for {
+		var node any
+		if err := dec.Decode(&node); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, errors.New("invalid Kubernetes manifest YAML")
+		}
+		if node == nil {
+			continue
+		}
+		raw, err := yaml2.Marshal(node)
+		if err != nil {
+			return nil, err
+		}
+		obj, err := parseManifest(raw)
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, obj)
+	}
+	return docs, nil
+}
+
 func appSetManifests(c *cobra.Command, files []string, namespace string) ([]map[string]any, error) {
 	var docs []map[string]any
 	for _, file := range files {
@@ -206,25 +232,11 @@ func appSetManifests(c *cobra.Command, files []string, namespace string) ([]map[
 		if err != nil {
 			return nil, err
 		}
-		dec := yaml2.NewDecoder(bytes.NewReader(data))
-		for {
-			var node any
-			if err := dec.Decode(&node); errors.Is(err, io.EOF) {
-				break
-			} else if err != nil {
-				return nil, errors.New("invalid ApplicationSet YAML")
-			}
-			if node == nil {
-				continue
-			}
-			raw, err := yaml2.Marshal(node)
-			if err != nil {
-				return nil, err
-			}
-			obj, err := parseManifest(raw)
-			if err != nil {
-				return nil, err
-			}
+		objects, err := nativeManifestDocuments(data)
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range objects {
 			meta, _ := obj["metadata"].(map[string]any)
 			if name, _ := meta["name"].(string); name == "" {
 				return nil, errors.New("ApplicationSet metadata.name is required")

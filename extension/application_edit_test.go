@@ -15,7 +15,21 @@ import (
 func (s *productApps) UpdateSpec(_ context.Context, q *appapi.ApplicationUpdateSpecRequest) (*appv1.ApplicationSpec, error) {
 	require.Equal(s.t, "read-app", q.GetName())
 	require.Equal(s.t, "ns", q.GetAppNamespace())
-	if q.Validate == nil {
+	if len(q.Spec.Sources) == 3 {
+		require.True(s.t, q.GetValidate())
+		require.Equal(s.t, "values", q.Spec.Sources[0].Name)
+		require.Equal(s.t, "replicas", q.Spec.Sources[1].Helm.Parameters[0].Name)
+		require.Equal(s.t, "added", q.Spec.Sources[2].Name)
+		require.Equal(s.t, "new", q.Spec.Sources[2].Helm.Parameters[0].Name)
+	} else if q.Spec.Project == "ops" && len(q.Spec.Sources) == 2 {
+		require.False(s.t, q.GetValidate())
+		require.Equal(s.t, "values", q.Spec.Sources[0].Ref)
+		if len(q.Spec.Sources[1].Helm.Parameters) > 0 {
+			require.Equal(s.t, "renovate", q.Spec.Sources[1].TargetRevision)
+			require.Equal(s.t, "8", q.Spec.Sources[1].Helm.Parameters[0].Value)
+			require.True(s.t, q.Spec.Sources[1].Helm.Parameters[0].ForceString)
+		}
+	} else if q.Validate == nil {
 		require.Len(s.t, q.Spec.Sources, 1)
 		require.Equal(s.t, "values", q.Spec.Sources[0].Name)
 	} else {
@@ -48,6 +62,12 @@ fi
 	t.Setenv("EDITOR", editor)
 	require.Empty(t, check("app", "edit", "ns/read-app"))
 	require.Empty(t, check("proj", "edit", "edit-proj"))
+	require.Empty(t, check("app", "unset", "ns/read-app", "--source-name", "chart", "-p", "replicas"))
+	require.Empty(t, check("app", "unset", "ns/read-app", "--source-name", "chart", "-p", "missing"))
+	require.Contains(t, fail("app", "set", "ns/read-app", "--revision", "test"), "valid source")
+	require.Empty(t, check("app", "set", "ns/read-app", "--source-position", "2", "--revision", "renovate", "--helm-set-string", "replicas=8", "--validate=false"))
+	require.Contains(t, check("app", "add-source", "ns/read-app", "--repo", "https://repo.invalid", "--path", "chart", "--source-name", "added", "-p", "new=2"), "updated successfully")
+	productTestAppCreate(t, check, fail)
 	require.Contains(t, check("app", "remove-source", "ns/read-app", "--source-name", "chart"), "updated successfully")
 	require.Contains(t, fail("app", "remove-source", "ns/read-app", "--source-position", "0"), "valid source")
 	require.Contains(t, check("app", "confirm-deletion", "ns/read-app"), "updated successfully")

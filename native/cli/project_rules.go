@@ -88,7 +88,7 @@ func ruleEntries(spec map[string]any, key string) ([]any, error) {
 	if entries, ok := spec[key].([]any); ok {
 		return entries, nil
 	}
-	return nil, errors.New("invalid project rule list")
+	return nil, fmt.Errorf("invalid list %q", key)
 }
 
 func changeResourceRule(c *cobra.Command, args []string, spec map[string]any) (string, error) {

@@ -58,6 +58,10 @@ type productApps struct {
 }
 
 func (s *productApps) Get(_ context.Context, req *appapi.ApplicationQuery) (*appv1.Application, error) {
+	if strings.HasPrefix(req.GetName(), "manifest-") {
+		require.Equal(s.t, "ns", req.GetAppNamespace())
+		return nil, status.Error(codes.PermissionDenied, "application unavailable")
+	}
 	if strings.HasPrefix(req.GetName(), "life-") {
 		require.Equal(s.t, "ns", req.GetAppNamespace())
 		return s.lifecycleApp(req), nil
@@ -662,7 +666,7 @@ func TestProductBinaryLogin(t *testing.T) {
 	require.EqualValues(t, 12, apps.deletions.Load())
 	require.EqualValues(t, 12, apps.reconnects.Load())
 	require.EqualValues(t, 6, apps.refreshes.Load())
-	require.EqualValues(t, 12, apps.editSpecs.Load())
+	require.EqualValues(t, 30, apps.editSpecs.Load())
 	require.EqualValues(t, 6, apps.approved.Load())
 	require.EqualValues(t, 6, apps.patches.Load())
 	require.EqualValues(t, 6, apps.stops.Load())

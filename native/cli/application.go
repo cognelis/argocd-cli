@@ -134,6 +134,7 @@ func nativeApplications() []nativeAction {
 	}
 	actions := []nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand(), nativeAppGet(), nativeAppResources(), nativeAppWait(), nativeAppRollback(), nativeAppDelete()}
 	actions = append(actions, nativeAppEdits()...)
+	actions = append(actions, nativeAppSpecCommands()...)
 	return append(actions, nativeResourceCommands()...)
 }
 
