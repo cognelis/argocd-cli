@@ -281,6 +281,8 @@ func addProductCommands(root, version, login *cobra.Command, resolveSpecial endp
 	endpoint := nativeEndpoint(&store, selected, resolveSpecial)
 	configureVersion(version, endpoint)
 	addRemoteActions(root, endpoint)
+	addNativeAdminSpecs(root)
+	addNativeAdminKube(root)
 	addAccountSessions(root, &store, selected, endpoint)
 	addNativeBcrypt(root)
 	addLocalSessionCommands(root, &store, selected)

@@ -31,18 +31,7 @@ func addRemoteActions(root *cobra.Command, resolve endpointResolver) {
 		{"repo", nativeRepositories(false)},
 		{"repocreds", nativeRepositories(true)},
 	} {
-		parent := root
-		for _, part := range strings.Fields(group.name) {
-			child, _, _ := parent.Find([]string{part})
-			if child == parent {
-				child = &cobra.Command{Use: part, Short: "Manage Argo CD " + part + " resources"}
-				if part == "proj" {
-					child.Aliases = []string{"project"}
-				}
-				parent.AddCommand(child)
-			}
-			parent = child
-		}
+		parent := nativeGroup(root, group.name)
 		for _, action := range group.actions {
 			cmd, _, _ := parent.Find([]string{action.command.Name()})
 			if cmd == parent {
@@ -79,6 +68,22 @@ func addRemoteActions(root *cobra.Command, resolve endpointResolver) {
 			}
 		}
 	}
+}
+
+func nativeGroup(root *cobra.Command, path string) *cobra.Command {
+	parent := root
+	for _, part := range strings.Fields(path) {
+		child, _, _ := parent.Find([]string{part})
+		if child == parent {
+			child = &cobra.Command{Use: part, Short: "Manage Argo CD " + part + " resources"}
+			if part == "proj" {
+				child.Aliases = []string{"project"}
+			}
+			parent.AddCommand(child)
+		}
+		parent = child
+	}
+	return parent
 }
 
 func nativeEndpoint(s *productStore, selected func() (string, error), resolveSpecial endpointResolver) endpointResolver {

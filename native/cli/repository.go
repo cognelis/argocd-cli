@@ -32,6 +32,18 @@ func nativeRepositories(credentials bool) []nativeAction {
 		del.Flags().String("project", "", "Repository project")
 	}
 	fields := repoAddFields(credentials)
+	addRepoOptions(add, fields)
+	add.Flags().Bool("upsert", false, "Update an existing entry")
+	actions := []nativeAction{{list, readRepos}, {del, removeNativeRepos}, {add, func(c *cobra.Command, args []string, p *profileAPI) error {
+		return addNativeRepo(c, p, args[0], fields, credentials)
+	}}}
+	if !credentials {
+		actions = append(actions, nativeAction{get, readRepos})
+	}
+	return actions
+}
+
+func addRepoOptions(add *cobra.Command, fields []repoOption) {
 	for _, opt := range fields {
 		switch opt.kind {
 		case "bool":
@@ -46,14 +58,6 @@ func nativeRepositories(credentials bool) []nativeAction {
 			add.Flags().String(opt.name, initial, opt.description)
 		}
 	}
-	add.Flags().Bool("upsert", false, "Update an existing entry")
-	actions := []nativeAction{{list, readRepos}, {del, removeNativeRepos}, {add, func(c *cobra.Command, args []string, p *profileAPI) error {
-		return addNativeRepo(c, p, args[0], fields, credentials)
-	}}}
-	if !credentials {
-		actions = append(actions, nativeAction{get, readRepos})
-	}
-	return actions
 }
 
 type repoOption struct{ name, field, kind, description string }
@@ -80,13 +84,13 @@ func repoAddFields(creds bool) []repoOption {
 	}...)
 }
 
-func addNativeRepo(c *cobra.Command, p *profileAPI, address string, fields []repoOption, creds bool) error {
+func repoOptions(c *cobra.Command, address string, fields []repoOption, creds bool) (map[string]any, error) {
 	f := c.Flags()
 	repo := map[string]any{}
 	str := func(k string) string { v, _ := f.GetString(k); return v }
 	secure := strings.HasPrefix(strings.ToLower(address), "https://")
 	if (str("tls-client-cert-path") == "") != (str("tls-client-cert-key-path") == "") {
-		return errors.New("--tls-client-cert-path and --tls-client-cert-key-path must be specified together")
+		return nil, errors.New("--tls-client-cert-path and --tls-client-cert-key-path must be specified together")
 	}
 	for _, opt := range fields {
 		if !f.Changed(opt.name) && opt.name != "type" {
@@ -103,14 +107,14 @@ func addNativeRepo(c *cobra.Command, p *profileAPI, address string, fields []rep
 			}
 			if opt.field == "sshPrivateKey" {
 				if !projectSSHURL.MatchString(address) {
-					return fmt.Errorf("--%s requires an SSH repository", opt.name)
+					return nil, fmt.Errorf("--%s requires an SSH repository", opt.name)
 				}
 			} else if !secure {
-				return fmt.Errorf("--%s requires an HTTPS repository", opt.name)
+				return nil, fmt.Errorf("--%s requires an HTTPS repository", opt.name)
 			}
 			b, err := os.ReadFile(str(opt.name))
 			if err != nil {
-				return err
+				return nil, err
 			}
 			repo[opt.field] = string(b)
 		default:
@@ -118,27 +122,36 @@ func addNativeRepo(c *cobra.Command, p *profileAPI, address string, fields []rep
 		}
 	}
 	if !creds && repo["type"] == "helm" && str("name") == "" {
-		return errors.New("specify --name for repositories of type helm")
+		return nil, errors.New("specify --name for repositories of type helm")
 	}
 	if repo["insecureOCIForceHttp"] == true && !(repo["type"] == "oci" || repo["type"] == "helm" && repo["enableOCI"] == true) {
-		return errors.New("--insecure-oci-force-http requires --type oci or Helm with --enable-oci")
+		return nil, errors.New("--insecure-oci-force-http requires --type oci or Helm with --enable-oci")
 	}
 	if str("bearer-token") != "" && (!secure || str("type") != "git" || str("password") != "") {
-		return errors.New("--bearer-token requires an HTTPS Git repository and cannot be combined with --password")
+		return nil, errors.New("--bearer-token requires an HTTPS Git repository and cannot be combined with --password")
 	}
 	if str("username") != "" && str("password") == "" && str("bearer-token") == "" {
 		in, ok := c.InOrStdin().(*os.File)
 		if !ok || !term.IsTerminal(int(in.Fd())) {
-			return errors.New("repository authentication requires --password or an interactive terminal")
+			return nil, errors.New("repository authentication requires --password or an interactive terminal")
 		}
 		fmt.Fprint(c.ErrOrStderr(), "Repository password: ")
 		pass, err := term.ReadPassword(int(in.Fd()))
 		fmt.Fprintln(c.ErrOrStderr())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		repo["password"] = string(pass)
 	}
+	return repo, nil
+}
+
+func addNativeRepo(c *cobra.Command, p *profileAPI, address string, fields []repoOption, creds bool) error {
+	repo, err := repoOptions(c, address, fields, creds)
+	if err != nil {
+		return err
+	}
+	f := c.Flags()
 	upsert, _ := f.GetBool("upsert")
 	if creds {
 		repo["url"] = address
@@ -151,7 +164,7 @@ func addNativeRepo(c *cobra.Command, p *profileAPI, address string, fields []rep
 	}
 	repo["repo"] = address
 	// CreateRepository tests unscoped repository access before saving it. Scoped repositories require a separate check.
-	if str("project") != "" {
+	if project, _ := repo["project"].(string); project != "" {
 		check := map[string]any{}
 		for k, v := range repo {
 			switch k {

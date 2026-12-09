@@ -6,6 +6,8 @@ A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The 
 
 The development build sends application, ApplicationSet, repository, project, certificate and cluster requests directly to the Argo CD API. It handles password login, OIDC sign-in and token refresh in process. Its standalone entry point implements a growing subset of the official commands. The full distribution still includes upstream implementations for the remaining operations.
 
+Administrative commands for cluster namespaces, kubeconfig generation, project RBAC updates and initial passwords use the selected Kubernetes context. Project and repository manifests can be generated offline.
+
 ## Install
 
 Install from the public npm registry with Node.js 22.15 or newer. The small npm package downloads one matching native archive from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Subsequent commands work offline.

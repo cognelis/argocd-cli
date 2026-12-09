@@ -30,26 +30,29 @@ func nativeProjects() []nativeAction {
 	create.Flags().StringP("file", "f", "", "Path or URL to a project manifest, or - for stdin")
 	create.Flags().Bool("upsert", false, "Update an existing project")
 	set := &cobra.Command{Use: "set PROJECT", Short: "Set project parameters", Args: cobra.ExactArgs(1)}
-	for _, c := range []*cobra.Command{create, set} {
-		f := c.Flags()
-		f.String("description", "", "Project description")
-		f.StringArrayP("dest", "d", nil, "Permitted server,namespace")
-		f.StringArrayP("src", "s", nil, "Permitted source repository URL")
-		f.StringSlice("signature-keys", nil, "GnuPG signing key IDs")
-		f.StringSlice("source-namespaces", nil, "Permitted application source namespaces")
-		f.StringArray("dest-service-accounts", nil, "Permitted server,namespace,defaultServiceAccount")
-		f.Bool("orphaned-resources", false, "Enable orphaned resource monitoring")
-		f.Bool("orphaned-resources-warn", false, "Warn when orphaned resources are present")
-		for _, r := range projectRestrictions {
-			f.StringArray(r.flag, nil, "Resource restriction in group/kind format")
-		}
-	}
+	addProjectSpecOptions(create)
+	addProjectSpecOptions(set)
 	remove := &cobra.Command{Use: "delete PROJECT...", Short: "Delete projects", Args: cobra.MinimumNArgs(1)}
 	list := &cobra.Command{Use: "list", Short: "List projects", Args: cobra.NoArgs}
 	get := &cobra.Command{Use: "get PROJECT", Short: "Get project details", Args: cobra.ExactArgs(1)}
 	list.Flags().StringP("output", "o", "wide", "Output format (wide, name, json or yaml)")
 	get.Flags().StringP("output", "o", "wide", "Output format (wide, json or yaml)")
 	return append([]nativeAction{{create, writeProject}, {set, writeProject}, {remove, deleteProjects}, {list, listNativeProjects}, {get, getNativeProject}, nativeEditCommand(true)}, nativeProjectRules()...)
+}
+
+func addProjectSpecOptions(c *cobra.Command) {
+	f := c.Flags()
+	f.String("description", "", "Project description")
+	f.StringArrayP("dest", "d", nil, "Permitted server,namespace")
+	f.StringArrayP("src", "s", nil, "Permitted source repository URL")
+	f.StringSlice("signature-keys", nil, "GnuPG signing key IDs")
+	f.StringSlice("source-namespaces", nil, "Permitted application source namespaces")
+	f.StringArray("dest-service-accounts", nil, "Permitted server,namespace,defaultServiceAccount")
+	f.Bool("orphaned-resources", false, "Enable orphaned resource monitoring")
+	f.Bool("orphaned-resources-warn", false, "Warn when orphaned resources are present")
+	for _, r := range projectRestrictions {
+		f.StringArray(r.flag, nil, "Resource restriction in group/kind format")
+	}
 }
 
 func readManifestBytes(c *cobra.Command, path string) ([]byte, error) {
@@ -107,32 +110,43 @@ func parseManifest(data []byte) (map[string]any, error) {
 	return obj, nil
 }
 
-func writeProject(c *cobra.Command, args []string, p *profileAPI) error {
-	create := c.Name() == "create"
+func projectSpec(c *cobra.Command, args []string, p *profileAPI, create bool, source []byte) (map[string]any, bool, error) {
 	file, _ := c.Flags().GetString("file")
 	obj := map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "AppProject"}
 	switch {
 	case create && file != "":
 		var err error
-		obj, err = readManifest(c, file)
+		if source == nil {
+			source, err = readManifestBytes(c, file)
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		obj, err = parseManifest(source)
 		if err != nil {
-			return err
+			return nil, false, err
+		}
+		if obj["apiVersion"] == nil {
+			obj["apiVersion"] = "argoproj.io/v1alpha1"
+		}
+		if obj["kind"] == nil {
+			obj["kind"] = "AppProject"
 		}
 		meta, _ := obj["metadata"].(map[string]any)
 		name, _ := meta["name"].(string)
 		if name == "" || (len(args) == 1 && name != args[0]) {
-			return errors.New("project name missing or different from manifest metadata.name")
+			return nil, false, errors.New("project name missing or different from manifest metadata.name")
 		}
 	case create:
 		if len(args) == 0 || args[0] == "" {
-			return errors.New("a project name or manifest is required")
+			return nil, false, errors.New("a project name or manifest is required")
 		}
 		obj["metadata"] = map[string]any{"name": args[0]}
 	default:
 		var err error
 		obj, err = loadProjectForUpdate(c, p, args[0])
 		if err != nil {
-			return err
+			return nil, false, err
 		}
 	}
 	spec, _ := obj["spec"].(map[string]any)
@@ -141,6 +155,15 @@ func writeProject(c *cobra.Command, args []string, p *profileAPI) error {
 		obj["spec"] = spec
 	}
 	changed, err := setProjectSpec(c, spec)
+	if err != nil {
+		return nil, false, err
+	}
+	return obj, changed, nil
+}
+
+func writeProject(c *cobra.Command, args []string, p *profileAPI) error {
+	create := c.Name() == "create"
+	obj, changed, err := projectSpec(c, args, p, create, nil)
 	if err != nil {
 		return err
 	}
