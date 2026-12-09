@@ -15,17 +15,10 @@ with tempfile.TemporaryDirectory() as tmp:
         return subprocess.run([binary,*args],check=check,env=env,capture_output=True,text=True,timeout=10)
     for flag in ("-v","-V","--version"):
         assert run(flag).stdout.strip()=="0.1.0"
-    cfg = home/"official"
-    cfg.write_text(json.dumps({
-        "current-context":"prod",
-        "contexts":[{"name":p,"server":p+".invalid","user":p} for p in ("test","prod")],
-        "servers":[{"server":p+".invalid"} for p in ("test","prod")],
-        "users":[{"name":p,"auth-token":p+"-example"} for p in ("test","prod")]
-    }))
-    cfg.chmod(0o600)
-    original=cfg.read_bytes()
-    for p in ("test","prod"):
-        run("profile","import",p,"--context",p,"--config",str(cfg))
+    for p in ("test", "prod"):
+        run("profile", "add", p, "--url", f"https://{p}.invalid")
+    assert "import" not in run("profile", "--help").stdout.split("Flags:")[0]
+    assert "--url" in run("init", "--help").stdout
     run("profile","use","prod")
     info=json.loads(run("--profile","test","auth","status").stdout)["data"]
     assert info["server"]=="test.invalid"
@@ -38,5 +31,5 @@ with tempfile.TemporaryDirectory() as tmp:
     assert set(json.loads(run("skills","status").stdout)["data"]["targets"].values())=={"current"}
     run("profile","remove","prod")
     assert json.loads(run("profile","list").stdout)["data"]["current"]==""
-    assert cfg.read_bytes()==original
+    assert not (home/"xdg"/"argocd"/"config").exists()
     print("Profile isolation, product version, errors, removal and Skill installation passed")

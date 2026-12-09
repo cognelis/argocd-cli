@@ -11,4 +11,4 @@ Use `argocd-cli --profile NAME app list -o json` to inspect applications and `ar
 
 `auth status` describes the local credential. Use `argocd-cli --profile NAME auth check` to verify the remote identity. An expired interactive login can be renewed with `argocd-cli --profile NAME auth login` in the user's terminal. Keep passwords and tokens out of command arguments, chat and diagnostics. An explicit profile uses its own Argo CD config, including its current context.
 
-To adopt an existing login, select the exact context with `argocd-cli profile import NAME --context CONTEXT`. Import snapshots its server and credentials. Future renewals update the selected copy. Use `skills status --target both` to inspect the installed Skill.
+For first-time setup, use `argocd-cli --profile NAME init --url https://cd.example.org` with an API token in the user’s terminal. For SSO, use `profile add NAME --url https://cd.example.org` and then `--profile NAME login cd.example.org --sso`.

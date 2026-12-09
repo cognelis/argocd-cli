@@ -4,8 +4,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -101,25 +99,6 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), store.Path)
 		return err
 	}))
-	var ctx string
-	importProfile := func(cmd *cobra.Command, args []string) error {
-		cfg, err := productRead(opts.ConfigPath)
-		if err != nil {
-			return err
-		}
-		single, err := cfg.selected(ctx)
-		if err != nil {
-			return err
-		}
-		if err := store.add(args[0], single); err != nil {
-			return err
-		}
-		return productOutput(cmd, map[string]string{"name": args[0], "context": ctx})
-	}
-	add := productCmd("import NAME", "Copy one context from the official config", 1, importProfile)
-	add.Flags().StringVar(&ctx, "context", "", "Exact context name to import")
-	_ = add.MarkFlagRequired("context")
-	profiles.AddCommand(add)
 	profiles.AddCommand(productCmd("use NAME", "Select the default profile", 1, func(cmd *cobra.Command, args []string) error {
 		if _, err := store.info(args[0]); err != nil {
 			return err
@@ -131,21 +110,15 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	}))
 	var address string
 	create := productCmd("add NAME", "Create a profile for an HTTPS Argo CD server", 1, func(cmd *cobra.Command, args []string) error {
-		serverURL, err := url.Parse(address)
-		if err != nil || serverURL.Scheme != "https" || serverURL.Hostname() == "" || serverURL.User != nil || serverURL.RawQuery != "" || serverURL.Fragment != "" {
-			return errors.New("--url requires an HTTPS server URL")
-		}
-		server := serverURL.Host
-		context := args[0]
-		cfg := productNative{Current: context,
-			Contexts: []map[string]any{{"name": context, "server": server, "user": context}},
-			Servers: []map[string]any{{"server": server, "grpc-web-root-path": strings.TrimSuffix(serverURL.Path, "/")}},
-			Users: []map[string]any{{"name": context}},
-		}
-		if err := store.add(context, cfg); err != nil {
+		name := args[0]
+		cfg, err := productNewConfig(name, address)
+		if err != nil {
 			return err
 		}
-		return productOutput(cmd, map[string]string{"name": context, "server": server})
+		if err := store.add(name, cfg); err != nil {
+			return err
+		}
+		return productOutput(cmd, map[string]any{"name": name, "server": cfg.Servers[0]["server"]})
 	})
 	create.Flags().StringVar(&address, "url", "", "HTTPS server URL")
 	_ = create.MarkFlagRequired("url")
@@ -189,13 +162,9 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		if err != nil {
 			return err
 		}
-		b, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 65537))
+		value, err := productToken(cmd.InOrStdin())
 		if err != nil {
 			return err
-		}
-		value := strings.TrimRight(string(b), "\r\n")
-		if len(b) > 65536 || value == "" || strings.ContainsAny(value, " \t\r\n") {
-			return errors.New("invalid token input")
 		}
 		ctx, err := productEntry(cfg.Contexts, "name", cfg.Current)
 		if err != nil {
@@ -233,7 +202,7 @@ func addProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 		}
 	}
 	productOutputFlags(doctor)
-	initCmd := productInit(&store, &name, opts)
+	initCmd := productInit(&store, &name)
 	root.AddCommand(profiles, config, auth, skills, doctor, initCmd)
 	// Apply the config before upstream persistent pre-runs (including core mode).
 	// Preserve the nearest inherited persistent hook under Cobra's default semantics.

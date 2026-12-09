@@ -15,24 +15,16 @@ python3 scripts/build.py
 
 For an existing checkout, pass `--upstream /path/to/argo-cd`. The build uses a temporary clone and pins commit `e95e1be88a2da6c06bff5c2fe1791e4d233ed810`. After building it runs the profile tests, the 169-path compatibility gate and an isolated binary smoke test. The successful executable is available in `dist/argocd-cli`. Copy it to a directory on PATH to use the examples below.
 
-## Use an existing login
+## Configure environments
+
+Initialize each environment once with its HTTPS server address and API token. The interactive prompt hides the token. Scripts can pipe it through `--token-stdin`. Successful server verification saves and activates the profile.
 
 ```sh
-argocd context
-argocd-cli profile import test --context <exact-test-context>
-argocd-cli profile import prod --context <exact-production-context>
-argocd-cli profile list
-argocd-cli --profile test auth status
-argocd-cli --profile test auth login
-argocd-cli --profile test auth check
+argocd-cli --profile test init --url https://test.example.org
+argocd-cli --profile prod init --url https://prod.example.org
 argocd-cli --profile test app list -o json
 argocd-cli profile use test
-argocd-cli skills install --target both
 ```
-
-Alternatively, `argocd-cli --profile test init --context CONTEXT` verifies the server identity before saving and activating a new profile.
-
-Import copies the selected context, server and user into a private profile file. Renewals update that copy. Explicit profile selection applies only to the invocation. A saved default applies to native commands. With no product profile selected the original Argo CD configuration remains available. Use the upstream `--config PATH` to select a native file directly, and `--config-file PATH` to isolate the product registry and all its profile files. Use `--kube-context` for upstream commands using Kubernetes credentials.
 
 To configure a new server, run `profile add NAME --url https://cd.example.org` and then `--profile NAME login cd.example.org` (optionally with `--sso`). For an issued API token, pipe it from your secret manager into `argocd-cli --profile NAME auth set-token --token-stdin`, then run `auth check` on the same profile. Tokens keep the validity and permissions granted by the server. Profiles store credentials in mode-0600 files on Unix. Apply Keychain requirements before adopting this draft where OS credential storage is required.
 

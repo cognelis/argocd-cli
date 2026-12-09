@@ -28,7 +28,7 @@ func TestProductProfiles(t *testing.T) {
 		t.Fatal("duplicate overwrote profile")
 	}
 	if name, err := store.current(); err != nil || name != "" {
-		t.Fatal("import changed default", name, err)
+		t.Fatal("creation changed default", name, err)
 	}
 	if err := store.use("test"); err != nil {
 		t.Fatal(err)
@@ -56,4 +56,17 @@ func TestProductProfiles(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
+}
+
+func TestProductFreshProfile(t *testing.T) {
+	cfg, err := productNewConfig("test", "https://cd.example.org:8443/argo/")
+	if err != nil { t.Fatal(err) }
+	if cfg.Current != "test" || cfg.Servers[0]["server"] != "cd.example.org:8443" || cfg.Servers[0]["grpc-web-root-path"] != "/argo" {
+		t.Fatal("incorrect new profile", cfg)
+	}
+	if _, exists := cfg.Users[0]["auth-token"]; exists { t.Fatal("unexpected saved token") }
+	if _, err := productNewConfig("test", "http://cd.example.org"); err == nil { t.Fatal("accepted plaintext URL") }
+	token, err := productToken(strings.NewReader("sample\r\n"))
+	if err != nil || token != "sample" { t.Fatal("stdin token parsing") }
+	if _, err := productToken(strings.NewReader("")); err == nil { t.Fatal("accepted empty token") }
 }
