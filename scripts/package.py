@@ -11,6 +11,31 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+NAME = "@cognelis/argocd-cli"
+PLATFORMS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64")
+REPOSITORY = {"type": "git", "url": "git+https://github.com/cognelis/argocd-cli.git"}
+
+
+def pack_launcher(work, dist, version, env):
+    pkg = work / "launcher"
+    (pkg / "bin").mkdir(parents=True)
+    launcher = pkg / "bin/argocd-cli.cjs"
+    shutil.copyfile(ROOT / "scripts/npm-cli.cjs", launcher)
+    launcher.chmod(0o755)
+    for name in ("LICENSE", "README.md", "README.zh-CN.md"):
+        shutil.copy2(ROOT / name, pkg / name)
+    for directory in ("skills", ".codex-plugin", ".claude-plugin"):
+        shutil.copytree(ROOT / directory, pkg / directory)
+    manifest = {"name": NAME, "version": version, "license": "Apache-2.0", "repository": REPOSITORY,
+                "description": "Native Argo CD CLI with isolated profiles and an Agent Skill.",
+                "bin": {"argocd-cli": "bin/argocd-cli.cjs"}, "engines": {"node": ">=22.15.0"},
+                "os": ["darwin", "linux"], "cpu": ["arm64", "x64"],
+                "optionalDependencies": {f"{NAME}-{platform}": version for platform in PLATFORMS},
+                "publishConfig": {"access": "public", "registry": "https://registry.npmjs.org/"}}
+    (pkg / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    subprocess.run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", str(dist)],
+                   cwd=pkg, env=env, check=True)
+    return dist / f"cognelis-argocd-cli-{version}.tgz"
 
 
 def main():
@@ -32,7 +57,8 @@ def main():
             shutil.copytree(ROOT / directory, pkg / directory)
         for name in ("LICENSE", "README.md", "README.zh-CN.md"):
             shutil.copy2(ROOT / name, pkg / name)
-        manifest = {"name": "argocd-cli", "version": version, "license": "Apache-2.0",
+        native_name = f"{NAME}-{os_name}-{cpu}"
+        manifest = {"name": native_name, "version": version, "license": "Apache-2.0", "repository": REPOSITORY,
                     "os": [os_name], "cpu": [cpu], "bin": {"argocd-cli": "bin/argocd-cli"}}
         (pkg / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
         env = dict(os.environ, npm_config_cache=str(work / "cache"), npm_config_userconfig=os.devnull,
@@ -44,7 +70,7 @@ def main():
         subprocess.run(["npm", "install", "--global", "--prefix", str(prefix), "--ignore-scripts", str(archive)],
                        cwd=work, env=env, check=True)
         installed = prefix / "bin/argocd-cli"
-        module = prefix / "lib/node_modules/argocd-cli"
+        module = prefix / "lib/node_modules" / native_name
         for source in pkg.rglob("*"):
             if source.is_file() and source.parent != pkg / "bin":
                 assert source.read_bytes() == (module / source.relative_to(pkg)).read_bytes(), source.name
@@ -54,6 +80,13 @@ def main():
             assert digest(built) == digest(entry)
         name = f"argocd-cli-{version}-{os_name}-{cpu}.tgz"
         archive.replace(dist / name)
+        launcher = pack_launcher(work, dist, version, env)
+        # Feed npm both tarballs to exercise the registry entry with an empty, offline prefix.
+        project = work / "registry-install"
+        subprocess.run(["npm", "install", "--prefix", str(project), "--ignore-scripts", "--offline",
+                        str(launcher), str(dist / name)], cwd=work, env=env, check=True)
+        entry = project / "node_modules" / NAME / "bin/argocd-cli.cjs"
+        subprocess.run([sys.executable, str(ROOT / "scripts/smoke.py"), str(entry)], check=True)
         with (dist / name).open("rb") as packaged:
             checksum = digest(packaged)
         (dist / (name + ".sha256")).write_text(f"{checksum}  {name}\n")

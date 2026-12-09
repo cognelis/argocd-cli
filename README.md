@@ -6,7 +6,14 @@ A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The 
 
 ## Install
 
-Download the npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files. It installs offline without a postinstall download.
+Install from the public npm registry with Node.js 22.15 or newer. npm selects the native package matching your OS and CPU.
+
+```sh
+npm install --global @cognelis/argocd-cli
+argocd-cli --version
+```
+
+For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
 npm install --global ./argocd-cli-0.1.0-darwin-arm64.tgz

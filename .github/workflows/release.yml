@@ -52,8 +52,14 @@ jobs:
         with:
           name: package-${{ matrix.runner }}
           path: |
-            dist/*.tgz
+            dist/argocd-cli-*.tgz
             dist/*.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.runner == 'ubuntu-24.04'
+        with:
+          name: package-npm
+          path: dist/cognelis-argocd-cli-*.tgz
           if-no-files-found: error
 
   release:
@@ -75,5 +81,26 @@ jobs:
         run: |
           cat *.sha256 > SHA256SUMS
           test "$(wc -l < SHA256SUMS)" -eq 4
+          sha256sum cognelis-argocd-cli-*.tgz >> SHA256SUMS
           sha256sum -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+
+  npm:
+    needs: release
+    if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Publish native packages and then the CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir dist/release
+          python3 scripts/publish.py dist/release "${GITHUB_REF_NAME#v}"

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 — 2026-12-09
+
+- Publish `@cognelis/argocd-cli` with native npm packages for macOS and Linux on ARM64 and x64. npm selects the matching binary without an install script.
 
 - Initialize the native command-tree extension pinned to Argo CD v3.5.0.
 - Add isolated profiles, session status, native identity checks and profile-specific token input.
