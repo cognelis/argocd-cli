@@ -2,9 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The executable runs the official commands in-process, including interactive, streaming and Kubernetes-direct operations.
-
-The development build sends application, ApplicationSet, repository, project, certificate and cluster requests directly to the Argo CD API. It handles password login, OIDC sign-in and token refresh in process. Its standalone entry point implements a growing subset of the official commands. The full distribution still includes upstream implementations for the remaining operations.
+A native client with named profiles, all 169 official Argo CD v3.5.0 command paths and an English Agent Skill. It calls REST, gRPC, gRPC-Web or Kubernetes directly. Install the default client when connecting to an existing Argo CD deployment.
 
 Notification administration reads the selected Kubernetes namespace or local manifests. Use `admin notifications trigger run` to test a condition and `template notify` with the default console recipient to preview a message.
 
@@ -27,14 +25,16 @@ npm install --global @cognelis/argocd-cli
 argocd-cli version
 ```
 
-`version` reports the installed argocd-cli package offline. Use `--version` for the bare number, `version --client` for the embedded Argo CD client, or `--profile NAME version --upstream` for the Argo CD client and server.
+`version` reports the installed argocd-cli package offline. Use `--version` for the bare number, `version --client` for the pinned Argo CD client compatibility version, or `--profile NAME version --upstream` for the Argo CD client and server.
 
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
-npm install --global ./argocd-cli-0.1.1-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.2.0-darwin-arm64.tgz
 argocd-cli --version
 ```
+
+Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.2.0-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
@@ -46,6 +46,8 @@ python3 scripts/package.py dist/argocd-cli
 ```
 
 ## Connect
+
+For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction.
 
 ```sh
 argocd-cli --profile test init --url https://test.example.org

@@ -32,6 +32,7 @@ type Server struct {
 }
 
 type Client struct {
+	closeLocal func()
 	// OnRPCConnected is optional and receives only the negotiated protocol name.
 	OnRPCConnected func(string)
 	headers        http.Header
@@ -141,7 +142,13 @@ func (c *Client) ForwardTo(address string, stop func()) {
 	c.stopForward = stop
 }
 
+// OnClose releases resources owned by the configured local server.
+func (c *Client) OnClose(close func()) { c.closeLocal = close }
+
 func (c *Client) Close() {
+	if c.closeLocal != nil {
+		defer c.closeLocal()
+	}
 	if c.stopForward != nil {
 		defer c.stopForward()
 	}

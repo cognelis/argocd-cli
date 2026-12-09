@@ -1,4 +1,4 @@
-"""Build the pinned Argo CD CLI in a disposable source checkout."""
+"""Build the native clients and test against the pinned Argo CD services in a disposable source checkout."""
 import argparse
 import os
 from pathlib import Path
@@ -17,16 +17,11 @@ def run(*args, cwd=None, env=None):
     subprocess.run(args, cwd=cwd, check=True, env=env)
 
 
-def extend(source):
-    package = source / "cmd/argocd/commands"
-    shutil.copyfile(ROOT / "extension/apiclient/endpoint.go", source / "pkg/apiclient/product_endpoint.go")
-    for file in (ROOT / "extension").glob("*.go"):
-        shutil.copyfile(file, package / ("product_" + file.name))
-    # Shared profile storage and REST code also compile independently of the upstream module.
-    for file in (ROOT / "native/cli").glob("*.go"):
-        if file.name not in ("standalone.go",) and not file.name.endswith("_test.go"):
-            shutil.copyfile(file, package / ("product_shared_" + file.name))
-    shutil.copyfile(ROOT / "native/cli/completion.tsv", package / "completion.tsv")
+def prepare_integration(source):
+    package = source / "cmd/product-integration"
+    shutil.copytree(ROOT / "native/cli", package, ignore=shutil.ignore_patterns("*_test.go"))
+    for test in (ROOT / "extension").glob("*_test.go"):
+        shutil.copyfile(test, package / test.name)
 
 
 def prepare_ui(source, cache):
@@ -70,31 +65,51 @@ def main():
         else:
             run("git", "clone", "--depth=1", "--branch", TAG, URL, str(source))
         run("git", "checkout", "--detach", REVISION, cwd=source)
-        extend(source)
-        for patch in ("dependencies.patch", "native.patch"):
-            run("git", "apply", "--whitespace=nowarn", str(ROOT / "extension" / patch), cwd=source)
-        for file in (ROOT / "extension/entrypoint").glob("*.go"):
-            shutil.copyfile(file, source / "cmd" / file.name)
         run("go", "mod", "edit", "-require=github.com/cognelis/argocd-cli@v0.0.0",
             "-replace=github.com/cognelis/argocd-cli=" + str(ROOT), cwd=source)
-        run("go", "get", "github.com/cognelis/argocd-cli/native/grpcclient@v0.0.0", cwd=source)
+        run("go", "get", "github.com/cognelis/argocd-cli/native/cli@v0.0.0", cwd=source)
         run("go", "test", ".", "./cmd/...", "./native/...", cwd=ROOT)
         standalone = Path(tmp) / "native-cli"
         run("go", "build", "-trimpath", "-ldflags=-s -w", "-o", str(standalone), "./cmd/argocd-cli", cwd=ROOT)
         prepare_ui(source, build / "ui-cache" / (REVISION + ".zip"))
-        # Browser debugging maps are not needed by the local admin dashboard.
         for source_map in (source / "ui/dist/app").rglob("*.map"):
             source_map.unlink()
-        run("gofmt", "-w", *sorted(str(f) for f in (source/"cmd/argocd/commands").glob("product_*.go")))
-        run("make", "argocd-all", "BIN_NAME=argocd-cli", "LDFLAGS=-s -w", "GIT_TAG=" + TAG, cwd=source)
+        shutil.copytree(ROOT / "extension/engine", source / "cmd/product-engine")
+        types = source / "pkg/apis/application/v1alpha1"
+        shutil.copyfile(ROOT / "extension/kubeconfig/local.go", types / "product_local.go")
+        app_types = types / "types.go"
+        marker = "case c.Server == KubernetesInternalAPIServerAddr && env.ParseBoolFromEnv(EnvVarFakeInClusterConfig, false):"
+        code = app_types.read_text()
+        if code.count(marker) != 1:
+            raise ValueError("upstream in-cluster config changed")
+        app_types.write_text(code.replace("switch {\n\t" + marker, "switch local := productLocalKube.Load(); {\n\tcase c.Server == KubernetesInternalAPIServerAddr && local != nil:\n\t\tconfig = rest.CopyConfig(local)\n\t" + marker))
+        # Point the in-process REST gateway at the actual port reserved by the OS.
+        server = source / "server/server.go"
+        marker = "metricsLn, err := startListener(server.ListenHost, server.MetricsPort)"
+        code = server.read_text()
+        if code.count(marker) != 1:
+            raise ValueError("upstream server listener changed")
+        code = code.replace(marker, "server.ListenPort = mainLn.Addr().(*net.TCPAddr).Port\n\t" + marker)
+        marker = "return &httpS"
+        if code.count(marker) != 1:
+            raise ValueError("upstream HTTP handler changed")
+        code = code.replace('import (', 'import (\n\tproductengine "github.com/cognelis/argocd-cli/native/engine"', 1)
+        server.write_text(code.replace(marker, "httpS.Handler = productengine.Dashboard(server.ListenHost, server.ListenPort, httpS.Handler)\n\t" + marker))
+        candidate = Path(tmp) / "argocd-cli"
+        run("go", "build", "-trimpath", "-ldflags=-s -w", "-o", str(candidate), "./cmd/product-engine", cwd=source)
         dist = ROOT / "dist"
         dist.mkdir(exist_ok=True)
-        candidate = source / "dist/argocd-cli"
-        run("go", "test", "./cmd/argocd/commands", "-run", "^TestProduct", "-count=1", cwd=source,
-            env=dict(os.environ, PRODUCT_TEST_BINARY=str(candidate), PRODUCT_NATIVE_BINARY=str(standalone)))
-        run("python3", str(ROOT/"scripts/compatibility.py"), "verify", str(candidate), str(ROOT/"testdata/upstream-v3.5.0.json"))
-        run("python3", str(ROOT/"scripts/smoke.py"), str(candidate))
-        candidate.replace(dist / "argocd-cli")
+        deps = subprocess.check_output(["go", "list", "-deps", "./cmd/product-engine"], cwd=source, text=True).splitlines()
+        if any(p == "github.com/argoproj/argo-cd/v3/cmd/argocd" or p.startswith("github.com/argoproj/argo-cd/v3/cmd/argocd/") for p in deps):
+            raise ValueError("the distributed executable links the upstream CLI")
+        prepare_integration(source)
+        run("go", "test", "./cmd/product-integration", "-run", "^TestProduct", "-count=1", cwd=source,
+            env=dict(os.environ, PRODUCT_TEST_BINARY=str(candidate), PRODUCT_NATIVE_BINARY=str(standalone), PRODUCT_CRD_DIR=str(source/"manifests/crds")))
+        for executable in (standalone, candidate):
+            run("python3", str(ROOT/"scripts/compatibility.py"), "verify", str(executable), str(ROOT/"testdata/upstream-v3.5.0.json"))
+            run("python3", str(ROOT/"scripts/smoke.py"), str(executable))
+        standalone.replace(dist / "argocd-cli")
+        candidate.replace(dist / "argocd-cli-core")
 
 
 if __name__ == "__main__":

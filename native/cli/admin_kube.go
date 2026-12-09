@@ -90,6 +90,7 @@ func addNativeAdminKube(root *cobra.Command) {
 	f.Bool("dry-run", true, "Preview changes")
 	addAdminKubeOperation(nativeGroup(root, "admin proj"), c, bulkProjectPolicies)
 	addAdminReconcileDiff(nativeGroup(root, "admin app"))
+	addAdminEngine(root)
 	addAdminAllowList(nativeGroup(root, "admin proj"))
 	addAdminClusters(root)
 	addNotifications(root)

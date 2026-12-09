@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-10
+
+- Ship all 169 official command paths using the native command tree. The default npm installation connects to deployed APIs. The optional full archive also runs the Kubernetes-only local server and controller.
 
 - Evaluate notification triggers and render or deliver templates using the notifications engine, local manifests, Kubernetes and direct repo-server gRPC.
 

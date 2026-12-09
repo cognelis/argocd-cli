@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const productVersion = "0.1.1"
+const productVersion = "0.2.0"
 
 func productCmd(use, short string, count int, run func(*cobra.Command, []string) error) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, Args: func(c *cobra.Command, a []string) error {
@@ -24,7 +24,7 @@ func productCmd(use, short string, count int, run func(*cobra.Command, []string)
 	}, RunE: run}
 }
 
-func addProductCommands(root, version, login *cobra.Command, resolveSpecial endpointResolver, attach func(*productStore, func() (string, error))) {
+func addProductCommands(root, version, login *cobra.Command) {
 	root.Use = "argocd-cli"
 	// Flags may inherit credentials from ARGOCD_AUTH_TOKEN or ARGOCD_OPTS.
 	root.PersistentFlags().Lookup("auth-token").DefValue = ""
@@ -278,7 +278,7 @@ func addProductCommands(root, version, login *cobra.Command, resolveSpecial endp
 			productOutputFlags(g)
 		}
 	}
-	endpoint := nativeEndpoint(&store, selected, resolveSpecial)
+	endpoint := nativeEndpoint(&store, selected)
 	configureVersion(version, endpoint)
 	addRemoteActions(root, endpoint)
 	addNativeAdminSpecs(root)
@@ -288,73 +288,48 @@ func addProductCommands(root, version, login *cobra.Command, resolveSpecial endp
 	addLocalSessionCommands(root, &store, selected)
 	addNativeLogins(root, login, &store, selected)
 	productCompletions(root, &store)
-	attach(&store, selected)
-	// Apply the config before upstream persistent pre-runs (including core mode).
-	// Preserve the nearest inherited persistent hook under Cobra's default semantics.
-	var bind func(*cobra.Command, func(*cobra.Command, []string) error)
-	bind = func(c *cobra.Command, inherited func(*cobra.Command, []string) error) {
-		before := inherited
-		if c.PersistentPreRunE != nil {
-			before = c.PersistentPreRunE
-		} else if f := c.PersistentPreRun; f != nil {
-			before = func(cmd *cobra.Command, args []string) error {
-				f(cmd, args)
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		managed := cmd.Annotations["product"] == "true"
+		if root.PersistentFlags().Changed("profile") && name == "" {
+			return productUsage("empty profile name")
+		}
+		if managed && name != "" && cmd != initCmd {
+			dry, _ := cmd.Flags().GetBool("dry-run")
+			if !dry {
+				st, err := store.state()
+				if err != nil {
+					return err
+				}
+				if _, ok := st.Profiles[name]; !ok {
+					return fmt.Errorf("unknown profile %q", name)
+				}
+			}
+		}
+		if seconds < 1 || seconds > 600 {
+			return productUsage("--timeout-seconds must be between 1 and 600")
+		}
+		if cmd == version {
+			clientOnly, _ := cmd.Flags().GetBool("client")
+			if clientOnly || !upstreamVersionRequested(cmd) {
 				return nil
 			}
 		}
-		for _, child := range c.Commands() {
-			bind(child, before)
+		if (root.PersistentFlags().Changed("timeout-seconds") && cmd != password) || cmd == check || cmd == token {
+			ctx, cancel := context.WithTimeout(cmd.Context(), time.Duration(seconds)*time.Second)
+			cmd.SetContext(ctx)
+			old := cmd.PostRunE
+			cmd.PostRunE = func(c *cobra.Command, a []string) error {
+				defer cancel()
+				if old != nil {
+					return old(c, a)
+				}
+				if c.PostRun != nil {
+					c.PostRun(c, a)
+				}
+				return nil
+			}
 		}
-		if !c.Runnable() {
-			return
-		}
-		c.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-			managed := cmd.Annotations["product"] == "true"
-			if root.PersistentFlags().Changed("profile") && name == "" {
-				return productUsage("empty profile name")
-			}
-			if managed && name != "" && cmd != initCmd {
-				dry, _ := cmd.Flags().GetBool("dry-run")
-				if !dry {
-					st, err := store.state()
-					if err != nil {
-						return err
-					}
-					if _, ok := st.Profiles[name]; !ok {
-						return fmt.Errorf("unknown profile %q", name)
-					}
-				}
-			}
-			if seconds < 1 || seconds > 600 {
-				return productUsage("--timeout-seconds must be between 1 and 600")
-			}
-			if cmd == version {
-				clientOnly, _ := cmd.Flags().GetBool("client")
-				if clientOnly || !upstreamVersionRequested(cmd) {
-					return nil
-				}
-			}
-			if (root.PersistentFlags().Changed("timeout-seconds") && cmd != password) || cmd == check || cmd == token {
-				ctx, cancel := context.WithTimeout(cmd.Context(), time.Duration(seconds)*time.Second)
-				cmd.SetContext(ctx)
-				old := cmd.PostRunE
-				cmd.PostRunE = func(c *cobra.Command, a []string) error {
-					defer cancel()
-					if old != nil {
-						return old(c, a)
-					}
-					if c.PostRun != nil {
-						c.PostRun(c, a)
-					}
-					return nil
-				}
-			}
 
-			if before != nil {
-				return before(cmd, args)
-			}
-			return nil
-		}
+		return nil
 	}
-	bind(root, nil)
 }

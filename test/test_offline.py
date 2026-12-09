@@ -47,19 +47,16 @@ class OfflineTests(unittest.TestCase):
 
     def test_distribution_uses_product_entrypoint(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "cmd/argocd/commands"
-            path.mkdir(parents=True)
-            client = Path(tmp) / "pkg/apiclient"
-            client.mkdir(parents=True)
-            build.extend(Path(tmp))
-            self.assertEqual((client / "product_endpoint.go").read_bytes(), (ROOT / "extension/apiclient/endpoint.go").read_bytes())
-            self.assertEqual((path / "completion.tsv").read_bytes(), (ROOT / "native/cli/completion.tsv").read_bytes())
-            self.assertFalse((path / "product_shared_standalone.go").exists())
-        entry = (ROOT / "extension/entrypoint/main.go").read_text()
-        self.assertIn("root = newRoot()", entry)
-        self.assertNotIn("cli.NewCommand()", entry)
+            build.prepare_integration(Path(tmp))
+            source = Path(tmp) / "cmd/product-integration"
+            self.assertEqual((source / "standalone.go").read_bytes(), (ROOT / "native/cli/standalone.go").read_bytes())
+            self.assertTrue((source / "login_test.go").is_file())
+            self.assertFalse((Path(tmp) / "cmd/argocd").exists())
+        entry = (ROOT / "extension/engine/main.go").read_text()
+        self.assertIn("commands.Run(os.Args[1:])", entry)
+        self.assertNotIn("cmd/argocd/commands", entry)
 
-    @unittest.skipUnless(shutil.which("argocd"),"official reference executable required")
+    @unittest.skipUnless(shutil.which("argocd"), "optional upstream reference CLI")
     def test_reference_relogin_target(self):
         # Deliberately omit server records. Errors identify the target locally.
         contexts = [{"name":s,"server":s+".invalid","user":s} for s in ("test","prod")]

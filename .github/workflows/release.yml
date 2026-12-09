@@ -24,7 +24,6 @@ jobs:
           go-version: '1.26.4'
           cache-dependency-path: |
             scripts/build.py
-            extension/dependencies.patch
             go.sum
       - uses: actions/setup-node@v4
         with:
@@ -42,6 +41,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: python3 -c 'import json, os; assert os.environ["GITHUB_REF_NAME"] == "v" + json.load(open(".codex-plugin/plugin.json"))["version"]'
       - run: python3 -m unittest discover -s test -v
+      - name: Prepare disposable Kubernetes API server
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          curl -fsSL --retry 3 https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v1.35.0/envtest-v1.35.0-linux-amd64.tar.gz -o "$RUNNER_TEMP/envtest.tgz"
+          echo "5716719def14a3fec3ed285e5e8c4280e6268854039b5073a96e8c0adafb1c02  $RUNNER_TEMP/envtest.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/envtest.tgz" -C "$RUNNER_TEMP"
+          echo "KUBEBUILDER_ASSETS=$RUNNER_TEMP/controller-tools/envtest" >> "$GITHUB_ENV"
       - run: python3 scripts/build.py
         env:
           GOFLAGS: -p=4 -trimpath
@@ -76,7 +82,7 @@ jobs:
         working-directory: packages
         run: |
           cat *.sha256 > SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 4
+          test "$(wc -l < SHA256SUMS)" -eq 8
           sha256sum -c SHA256SUMS
           python3 ../scripts/package.py --release-dir .
           sha256sum cognelis-argocd-cli-*.tgz >> SHA256SUMS
@@ -84,7 +90,6 @@ jobs:
 
   npm:
     needs: release
-    if: vars.NPM_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-slim
     permissions:
       contents: read

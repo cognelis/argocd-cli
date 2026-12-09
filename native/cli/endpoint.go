@@ -148,7 +148,7 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 		}
 	}
 	if server["core"] == true {
-		return nil, errCompatibility
+		return boundCoreEndpoint(cmd, server)
 	}
 	if server["server"] == nil || server["server"] == "" {
 		if forwardingRequested(cmd) {

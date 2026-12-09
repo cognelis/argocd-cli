@@ -58,6 +58,13 @@ def main():
             print(pack_launcher(Path(tmp), dist, version, checksums))
         return
     binary = args.binary.resolve(strict=True)
+    pack_native(binary, version, "")
+    core = binary.with_name("argocd-cli-core")
+    if core.is_file() and core != binary:
+        pack_native(core, version, "-core")
+
+
+def pack_native(binary, version, edition):
     os_name = {"Darwin": "darwin", "Linux": "linux"}[platform.system()]
     cpu = {"x86_64": "x64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
     dist = ROOT / "dist"
@@ -71,7 +78,7 @@ def main():
             shutil.copytree(ROOT / directory, pkg / directory)
         for name in ("LICENSE", "README.md", "README.zh-CN.md"):
             shutil.copy2(ROOT / name, pkg / name)
-        native_name = f"{NAME}-{os_name}-{cpu}"
+        native_name = f"{NAME}{edition}-{os_name}-{cpu}"
         manifest = {"name": native_name, "version": version, "license": "Apache-2.0", "repository": REPOSITORY,
                     "os": [os_name], "cpu": [cpu], "bin": {"argocd-cli": "bin/argocd-cli"}}
         (pkg / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -92,18 +99,19 @@ def main():
         # The installed entry is the exact executable which passed the native compatibility gate.
         with binary.open("rb") as built, installed.open("rb") as entry:
             assert digest(built) == digest(entry)
-        name = f"argocd-cli-{version}-{os_name}-{cpu}.tgz"
+        name = f"argocd-cli{edition}-{version}-{os_name}-{cpu}.tgz"
         archive.replace(dist / name)
         with (dist / name).open("rb") as packaged:
             checksum = digest(packaged)
-        launcher = pack_launcher(work, work, version, {name: checksum})
-        project = work / "registry-install"
-        subprocess.run(["npm", "install", "--prefix", str(project), "--ignore-scripts", "--offline",
-                        str(launcher)], cwd=work, env=env, check=True)
-        module = project / "node_modules" / NAME
-        subprocess.run(["node", str(ROOT / "test/npm-install.cjs"), str(module), str(dist / name)], check=True)
-        entry = module / "bin/argocd-cli.cjs"
-        subprocess.run([sys.executable, str(ROOT / "scripts/smoke.py"), str(entry)], check=True)
+        if not edition:
+            launcher = pack_launcher(work, work, version, {name: checksum})
+            project = work / "registry-install"
+            subprocess.run(["npm", "install", "--prefix", str(project), "--ignore-scripts", "--offline",
+                            str(launcher)], cwd=work, env=env, check=True)
+            module = project / "node_modules" / NAME
+            subprocess.run(["node", str(ROOT / "test/npm-install.cjs"), str(module), str(dist / name)], check=True)
+            entry = module / "bin/argocd-cli.cjs"
+            subprocess.run([sys.executable, str(ROOT / "scripts/smoke.py"), str(entry)], check=True)
         (dist / (name + ".sha256")).write_text(f"{checksum}  {name}\n")
         print(name, checksum)
 

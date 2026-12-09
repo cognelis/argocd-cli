@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,8 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/apimachinery/pkg/util/httpstream"
-	"k8s.io/apimachinery/pkg/util/httpstream/spdy"
+	"github.com/cognelis/argocd-cli/test/fixture"
 )
 
 func TestForwardUsesSelectedKubeAndArgoIdentities(t *testing.T) {
@@ -48,35 +46,10 @@ func TestForwardUsesSelectedKubeAndArgoIdentities(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"apiVersion":"v1","kind":"PodList","items":[{"metadata":{"name":"old","deletionTimestamp":"2026-01-01T00:00:00Z"},"status":{"phase":"Running"}},{"metadata":{"name":"up"},"status":{"phase":"Running"}}]}`)
 	})
-	mux.HandleFunc("GET /api/v1/namespaces/delivery/pods/up/portforward", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "SPDY only", http.StatusBadRequest) })
-	mux.HandleFunc("POST /api/v1/namespaces/delivery/pods/up/portforward", func(w http.ResponseWriter, r *http.Request) {
-		_, err := httpstream.Handshake(r, w, []string{"portforward.k8s.io"})
-		if err != nil {
-			return
-		}
-		conn := spdy.NewResponseUpgrader().UpgradeResponse(w, r, func(stream httpstream.Stream, ready <-chan struct{}) error {
-			if stream.Headers().Get("port") != "8080" {
-				return fmt.Errorf("unexpected pod port")
-			}
-			if stream.Headers().Get("streamType") == "data" {
-				go func() {
-					<-ready
-					defer stream.Close()
-					target, err := net.DialTimeout("tcp", argo.Listener.Addr().String(), time.Second)
-					if err != nil {
-						return
-					}
-					defer target.Close()
-					go func() { io.Copy(target, stream); target.(*net.TCPConn).CloseWrite() }()
-					io.Copy(stream, target)
-				}()
-			}
-			return nil
-		})
-		if conn != nil {
-			<-conn.CloseChan()
-		}
+	mux.HandleFunc("/api/v1/namespaces/delivery/pods/up/portforward", func(w http.ResponseWriter, r *http.Request) {
+		testkube.Forward(w, r, argo.Listener.Addr().String(), 8080)
 	})
+
 	kube := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+kubeToken {
 			http.Error(w, "wrong Kubernetes identity", 403)

@@ -2,7 +2,6 @@ package commands
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/yaml"
@@ -25,5 +24,3 @@ func writeNativeObject(cmd *cobra.Command, data any, format string) error {
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), string(b))
 	return err
 }
-
-var errCompatibility = errors.New("this configuration requires the compatibility client")

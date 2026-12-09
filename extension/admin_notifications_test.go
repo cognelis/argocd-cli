@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,11 +20,11 @@ import (
 
 func TestProductNotificationCommands(t *testing.T) {
 	secret := rand.Text()
-	var posted string
+	var posted atomic.Value
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "POST", r.Method)
 		require.True(t, r.Header.Get("Authorization") == "Bearer "+secret)
-		posted = r.URL.Path
+		posted.Store(r.URL.Path)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer receiver.Close()
@@ -68,8 +69,8 @@ func TestProductNotificationCommands(t *testing.T) {
 		require.Contains(t, run("trigger", "get", "deployed", "-o", "yaml"), "Synced")
 		require.Contains(t, run("trigger", "run", "deployed", app), "true")
 		require.Contains(t, run("template", "notify", "notice", app), "demo goes to test")
-		posted = ""
+		posted.Store("")
 		run("template", "notify", "notice", app, "--recipient", "test:destination")
-		require.Equal(t, "/demo", posted)
+		require.Equal(t, "/demo", posted.Load())
 	}
 }

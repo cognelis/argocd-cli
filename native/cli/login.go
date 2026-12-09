@@ -163,6 +163,26 @@ func nativeSignIn(c *cobra.Command, args []string, store *productStore, selected
 	}
 	if core || (!first && server["core"] == true) {
 		server["core"] = true
+		if first {
+			kcfg := coreKubeConfig(c)
+			raw, err := kcfg.RawConfig()
+			if err != nil {
+				return err
+			}
+			current, _ := c.Flags().GetString("kube-context")
+			if current == "" {
+				current = raw.CurrentContext
+			}
+			server["kube-context"] = current
+			ns, _, err := kcfg.Namespace()
+			if err != nil {
+				return err
+			}
+			server["kube-namespace"] = ns
+			if file, _ := c.Flags().GetString("kubeconfig"); file != "" {
+				server["kubeconfig"] = file
+			}
+		}
 	} else {
 		client, err := resolvedTransport(c, server)
 		if err == nil && first {

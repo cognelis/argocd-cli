@@ -85,7 +85,7 @@ func nativeGroup(root *cobra.Command, path string) *cobra.Command {
 	return parent
 }
 
-func nativeEndpoint(s *productStore, selected func() (string, error), resolveSpecial endpointResolver) endpointResolver {
+func nativeEndpoint(s *productStore, selected func() (string, error)) endpointResolver {
 	return func(c *cobra.Command) (*profileAPI, error) {
 		var name string
 		if !c.Flags().Changed("config") {
@@ -97,16 +97,26 @@ func nativeEndpoint(s *productStore, selected func() (string, error), resolveSpe
 		}
 		core, _ := c.Flags().GetBool("core")
 
-		var p *profileAPI
-		var err error
+		if core && name != "" {
+			if c.Flags().Changed("auth-token") || c.Flags().Changed("server") || c.Flags().Changed("argocd-context") {
+				return nil, errors.New("selected profile conflicts with explicit server credentials")
+			}
+			_, cfg, e := s.readConfig(name)
+			if e != nil {
+				return nil, e
+			}
+			binding, e := cfg.selected(cfg.Current)
+			if e != nil {
+				return nil, e
+			}
+			if binding.Servers[0]["core"] != true {
+				return nil, errors.New("the selected profile is not configured for Kubernetes core mode")
+			}
+			return boundCoreEndpoint(c, binding.Servers[0])
+		}
 		if core {
-			err = errCompatibility
-		} else {
-			p, err = s.openProfile(c, name)
+			return coreProfileEndpoint(c)
 		}
-		if resolveSpecial != nil && errors.Is(err, errCompatibility) {
-			p, err = resolveSpecial(c)
-		}
-		return p, err
+		return s.openProfile(c, name)
 	}
 }

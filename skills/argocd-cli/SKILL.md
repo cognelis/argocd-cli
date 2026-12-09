@@ -19,4 +19,6 @@ Use `application-namespace/name` to address the Application. A workload can have
 - **Explain drift, a failed sync or an unhealthy service.** Follow [application triage](references/triage.md) to choose evidence from comparison conditions, operation results or individual workloads.
 - **Connect an environment or diagnose login.** `auth status` reads the local session. `argocd-cli --profile "$profile" auth check` verifies the remote identity. See [profile credentials and recovery](references/profiles.md) for setup, SSO and storage. Keep tokens and passwords out of arguments, chat and diagnostics.
 
+For a Kubernetes-only deployment, use the full archive and explicitly select the kubeconfig context and namespace. A profile token identifies the Argo CD user. Kubernetes administration uses the chosen Kubernetes identity. To inspect reconciliation, use the stored report first. Use `admin app get-reconcile-results PATH --refresh` in the full edition for a local comparison without deploying desired resources.
+
 For other native operations, use the relevant command's `--help`. In reports, name the profile and Application and give the observed revision and finding that answer the user's question.

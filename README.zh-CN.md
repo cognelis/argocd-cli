@@ -2,9 +2,7 @@
 
 [English](README.md)
 
-支持多 profile 的原生 Argo CD v3.5.0 客户端，随包提供英文 Agent Skill。官方命令直接在进程内运行，包括交互、流式和直连 Kubernetes 的操作。
-
-当前源码中的客户端直接向 Argo CD API 发送应用、ApplicationSet、仓库、项目、证书和集群请求，并原生处理密码登录、OIDC 登录和令牌续期。独立入口已实现部分官方命令，完整发行版仍为其余操作保留上游实现。
+支持命名 profile 的原生 Argo CD 客户端，包含 Argo CD v3.5.0 的 169 个官方命令路径和英文 Agent Skill。CLI 直接调用 REST、gRPC、gRPC-Web 或 Kubernetes API。在服务器上使用已有 Argo CD 部署时，只需安装默认客户端。
 
 通知管理支持读取指定 Kubernetes 命名空间或本地清单。用 `admin notifications trigger run` 验证条件，用 `template notify` 的默认控制台目标预览消息。
 
@@ -27,14 +25,16 @@ npm install --global @cognelis/argocd-cli
 argocd-cli version
 ```
 
-`version` 离线显示已安装的 argocd-cli 包版本。`--version` 只输出版本号，`version --client` 查看内置 Argo CD 客户端版本，`--profile NAME version --upstream` 查看 Argo CD 客户端和服务端版本。
+`version` 离线显示已安装的 argocd-cli 包版本。`--version` 只输出版本号，`version --client` 查看所兼容的 Argo CD 客户端版本，`--profile NAME version --upstream` 查看 Argo CD 客户端和服务端版本。
 
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.1.1-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.2.0-darwin-arm64.tgz
 argocd-cli --version
 ```
+
+只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.2.0-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
@@ -46,6 +46,8 @@ python3 scripts/package.py dist/argocd-cli
 ```
 
 ## 连接与切换
+
+在 macOS 上无人值守运行时，可设置 `ARGOCD_CLI_KEYCHAIN_NO_UI=1`。如果钥匙串需要人工授权，命令会直接返回错误。
 
 ```sh
 argocd-cli --profile test init --url https://test.example.org

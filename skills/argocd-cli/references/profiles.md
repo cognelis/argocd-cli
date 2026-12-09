@@ -1,5 +1,7 @@
 # Profile credentials and recovery
 
+For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction.
+
 Inspect the selected registry with `config path` and its redacted inventory with `config show`. Pass `--config-file PATH` to use a separate registry. Choose the profile explicitly for concurrent sessions. Configure a new environment with its HTTPS URL and a token from standard input, or configure a local account after `profile add`. The server controls session validity. Use `--server-crt PATH` during initialization for a private certificate authority.
 
 For a local account, have the user run `argocd-cli --profile "$profile" auth set-password --username "$username"` in their own terminal. Use the existing profile. The hidden prompt saves the password to that profile's credential backend. When `auth status` shows `autoRenew: true`, run the requested server command even if the cached token shows `expired`. The CLI renews it on demand. If the password changes, repeat setup. Successful `auth set-token` and `auth logout` remove the saved password.

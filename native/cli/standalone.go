@@ -5,14 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
+	"strings"
 
 	"github.com/cognelis/argocd-cli/native/api"
 	"github.com/spf13/cobra"
 )
 
 func productGRPCSession(ctx context.Context, cfg productNative, exchange bool) (productNative, *api.Identity, error) {
-	return cfg, nil, errors.New("this profile requires Kubernetes core mode or OIDC session refresh")
+	if exchange || cfg.Login != nil {
+		return cfg, nil, errors.New("password storage requires a verified HTTPS server")
+	}
+	binding, err := cfg.selected(cfg.Current)
+	if err != nil {
+		return cfg, nil, err
+	}
+	return coreIdentity(ctx, cfg, binding.Servers[0])
 }
 
 func NewRoot() *cobra.Command {
@@ -51,13 +60,21 @@ func NewRoot() *cobra.Command {
 	root.PersistentFlags().String("client-crt-key", "", "Client certificate key file")
 	root.PersistentFlags().StringSliceP("header", "H", nil, "Additional HTTP request headers")
 	root.PersistentFlags().Int("http-retry-max", 0, "Number of connection retries")
+	admin := NewProductGroup("admin", "Argo CD administration")
+	for _, name := range []string{"logformat", "loglevel"} {
+		flag := *root.PersistentFlags().Lookup(name)
+		admin.Flags().AddFlag(&flag)
+	}
+	root.AddCommand(admin)
 	root.AddCommand(&cobra.Command{Use: "completion SHELL", Short: "Generate shell completion"})
 	root.AddCommand(NewProductGroup("appset", "Manage ApplicationSets"))
 	root.AddCommand(NewProductGroup("gpg", "Manage GPG keys used for signature verification"))
 	version := NewProductVersion()
 	root.AddCommand(version)
 	login := &cobra.Command{Use: "login"}
-	addProductCommands(root, version, login, nil, func(*productStore, func() (string, error)) {})
+	addProductCommands(root, version, login)
+	standaloneKubeFlags(root)
+	root.ValidArgsFunction = completeStandalonePlugin
 	return root
 }
 
@@ -67,10 +84,30 @@ func Run(args []string) int {
 		return 0
 	}
 	root := NewRoot()
+	if err := applyStandaloneEnv(root); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	root.SetArgs(args)
 	c, err := root.ExecuteC()
 	if err == nil {
 		return 0
+	}
+	if len(args) > 0 && c == root && strings.HasPrefix(err.Error(), "unknown command") {
+		if p, ok := standalonePlugin(args[0]); ok {
+			cmd := exec.Command(p, args[1:]...)
+			cmd.Stdin = os.Stdin
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			err = cmd.Run()
+			if err == nil {
+				return 0
+			}
+			var child *exec.ExitError
+			if errors.As(err, &child) {
+				return child.ExitCode()
+			}
+		}
 	}
 	if code := ProductCommandError(c, err); code != 0 {
 		return code
