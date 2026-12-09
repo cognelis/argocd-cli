@@ -15,6 +15,8 @@ argocd-cli --version
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
+The first source build caches the compiled upstream UI in `.build/ui-cache/`. Later builds of the same upstream revision reuse those assets and skip the frontend install and build. The offline npm archive needs only npm and the matching platform to install.
+
 ```sh
 python3 scripts/build.py
 python3 scripts/package.py dist/argocd-cli

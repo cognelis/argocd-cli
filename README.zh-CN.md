@@ -15,6 +15,8 @@ argocd-cli --version
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
+首次源码构建将编译好的上游 UI 存入 `.build/ui-cache/`。相同上游版本的后续构建直接复用，省去前端依赖安装和编译。安装离线 npm 包只需要 npm 和匹配的平台。
+
 ```sh
 python3 scripts/build.py
 python3 scripts/package.py dist/argocd-cli

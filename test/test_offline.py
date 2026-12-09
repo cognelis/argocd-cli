@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("build", ROOT / "scripts/build.py")
@@ -14,6 +15,36 @@ spec.loader.exec_module(build)
 
 
 class OfflineTests(unittest.TestCase):
+    def test_ui_cache_reuses_only_completed_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "cache/upstream.zip"
+            sources = [root / name / "upstream" for name in ("cold", "warm", "repair")]
+            for source in sources:
+                (source / "ui").mkdir(parents=True)
+
+            def compile_ui(*args, cwd, **kwargs):
+                if args[0] == "pnpm":
+                    app = cwd / "dist/app"
+                    (app / "assets").mkdir(parents=True)
+                    (app / "index.html").write_text("built")
+                    (app / "assets/app.js").write_text("asset")
+
+            with patch.object(build, "run", side_effect=compile_ui) as run:
+                build.prepare_ui(sources[0], cache)
+                self.assertEqual(run.call_count, 2)
+                run.reset_mock()
+                warm_app = sources[1] / "ui/dist/app"
+                warm_app.mkdir(parents=True)
+                (warm_app / "gitkeep").touch()
+                build.prepare_ui(sources[1], cache)
+                run.assert_not_called()
+                self.assertFalse((warm_app / "gitkeep").exists())
+                self.assertEqual((warm_app / "assets/app.js").read_text(), "asset")
+                cache.write_bytes(b"incomplete")
+                build.prepare_ui(sources[2], cache)
+                self.assertEqual(run.call_count, 2)
+
     def test_overlay_fail_closed_and_scope(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cmd/argocd/commands"

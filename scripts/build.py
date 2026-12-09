@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "e95e1be88a2da6c06bff5c2fe1791e4d233ed810"
@@ -33,13 +35,40 @@ def extend(source):
     shutil.copyfile(ROOT / "extension/completion.tsv", package / "product_completion.tsv")
 
 
+def prepare_ui(source, cache):
+    # The native server used by CLI core mode embeds the upstream Web UI.
+    app = source / "ui/dist/app"
+    if cache.is_file():
+        try:
+            restored = source.parent / "restored-ui"
+            with ZipFile(cache) as bundle:
+                bundle.getinfo("index.html")
+                bundle.extractall(restored)
+            if app.exists():
+                shutil.rmtree(app)
+            app.parent.mkdir(parents=True, exist_ok=True)
+            restored.rename(app)
+            print("Reused upstream UI assets", flush=True)
+            return
+        except (BadZipFile, KeyError):
+            print("Rebuilding incomplete UI cache", flush=True)
+    run("make", "dep-ui-local", cwd=source)
+    run("pnpm", "run", "build", cwd=source / "ui",
+        env=dict(os.environ, NODE_ENV="production", NODE_ONLINE_ENV="online"))
+    if not (app / "index.html").is_file():
+        raise RuntimeError("Upstream UI build did not produce index.html")
+    # Every checkout has a unique parent on the same volume as the cache.
+    archive = shutil.make_archive(str(source.parent / "ui"), "zip", app)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(archive, cache)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", help="local checkout containing the pinned Git revision")
     args = parser.parse_args()
     build = ROOT / ".build"
     build.mkdir(exist_ok=True)
-    import tempfile
     with tempfile.TemporaryDirectory(dir=build) as tmp:
         source = Path(tmp) / "upstream"
         if args.upstream:
@@ -50,9 +79,7 @@ def main():
         extend(source)
         for patch in ("dependencies.patch", "native.patch"):
             run("git", "apply", "--whitespace=nowarn", str(ROOT / "extension" / patch), cwd=source)
-        # Upstream embeds UI artifacts in packages imported by the admin commands.
-        run("make", "dep-ui-local", cwd=source)
-        run("pnpm", "run", "build", cwd=source / "ui", env=dict(os.environ, NODE_ENV="production", NODE_ONLINE_ENV="online"))
+        prepare_ui(source, build / "ui-cache" / (REVISION + ".zip"))
         run("gofmt", "-w", *sorted(str(f) for f in (source/"cmd/argocd/commands").glob("product_*.go")))
         run("make", "argocd-all", "BIN_NAME=argocd-cli", "GIT_TAG=" + TAG, cwd=source)
         dist = ROOT / "dist"
