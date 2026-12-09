@@ -6,6 +6,10 @@ A native Argo CD v3.5.0 CLI with named profiles and an English Agent Skill. The 
 
 The development build sends application, ApplicationSet, repository, project, certificate and cluster requests directly to the Argo CD API. It handles password login, OIDC sign-in and token refresh in process. Its standalone entry point implements a growing subset of the official commands. The full distribution still includes upstream implementations for the remaining operations.
 
+Notification administration reads the selected Kubernetes namespace or local manifests. Use `admin notifications trigger run` to test a condition and `template notify` with the default console recipient to preview a message.
+
+Use `--port-forward-namespace NAMESPACE --kube-context CONTEXT` to reach the API through a Kubernetes tunnel. The command authenticates to Kubernetes with that context and to Argo CD with the selected profile. `admin cluster stats` and `admin cluster shards` read the controller cache from Redis.
+
 Administrative commands for cluster namespaces, kubeconfig generation, project RBAC updates and initial passwords use the selected Kubernetes context. Application, project and repository manifests can be generated offline. Application creation and source edits use the native client for single- and multi-source applications. Use `app manifests` to inspect live or desired resources. `--local` reads the local repository and invokes the local Helm or Kustomize executable when the project uses one.
 
 Use `app sync --preview-changes` to review a sync and `app diff` to compare desired and live state. Ordinary comparisons work through REST. Explicit server-side diff and server-side local manifest generation use gRPC or gRPC-Web because the Argo CD REST gateway cannot represent these requests.

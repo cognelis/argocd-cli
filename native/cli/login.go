@@ -114,7 +114,9 @@ func nativeSignIn(c *cobra.Command, args []string, store *productStore, selected
 	core, _ := c.Flags().GetBool("core")
 	if first {
 		address := "kubernetes"
-		if !core {
+		if forwardingRequested(c) && len(args) == 0 {
+			address = "port-forward"
+		} else if !core {
 			if len(args) != 1 {
 				return errors.New("supply the Argo CD server address")
 			}
@@ -281,19 +283,9 @@ func addNativeLogins(root, authLogin *cobra.Command, store *productStore, select
 		if name == "login" {
 			c.Args = cobra.MaximumNArgs(1)
 		}
-		legacy := c.Run
 		c.Run = nil
 		c.Annotations = map[string]string{"native-action": "true"}
 		c.RunE = func(c *cobra.Command, args []string) error {
-			forward, _ := c.Flags().GetBool("port-forward")
-			ns, _ := c.Flags().GetString("port-forward-namespace")
-			if forward || ns != "" {
-				if legacy == nil {
-					return errors.New("Kubernetes port forwarding unavailable")
-				}
-				legacy(c, args)
-				return nil
-			}
 			return nativeSignIn(c, args, store, selected)
 		}
 	}

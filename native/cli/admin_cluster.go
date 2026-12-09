@@ -93,6 +93,7 @@ func readKubeClusters(c *cobra.Command, k adminKube) (map[string]*kubeCluster, e
 
 func addAdminClusters(root *cobra.Command) {
 	parent := nativeGroup(root, "admin cluster")
+	addAdminClusterStats(parent)
 	spec := clusterRegistrationCmd(true)
 	spec.Annotations = map[string]string{"product": "true"}
 	spec.RunE = func(c *cobra.Command, args []string) error { return registerNativeCluster(c, args, nil) }

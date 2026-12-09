@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Evaluate notification triggers and render or deliver templates using the notifications engine, local manifests, Kubernetes and direct repo-server gRPC.
+
+- Read Redis cluster statistics and reproduce controller shard assignments. Forward API traffic directly through the selected Kubernetes context with independent TLS and credentials.
+
 - Send API requests through the product REST, gRPC and gRPC-Web transports. Keep successful negotiation silent.
 - Handle application logs, deployment history, patches, operation termination, live Kubernetes resource reads/patches/deletion and actions, GPG keys and project updates including source and resource permissions through the native API client. Preserve log filters and resume following a temporarily unavailable stream.
 - Operate ApplicationSets directly, including multi-document previews, generation and resource-version watches. Read application details and trees, wait for selected workloads, delete applications and roll back to a deployment history ID.

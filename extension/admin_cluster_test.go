@@ -1,8 +1,11 @@
 package commands
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"encoding/json"
+	"github.com/alicebob/miniredis/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +21,20 @@ func productTestAdminClusters(t *testing.T, mux *http.ServeMux) func(func(...str
 	t.Helper()
 	const server = "https://registered.invalid:7443/path"
 	token := rand.Text()
+	cache := miniredis.RunT(t)
+	cache.RequireAuth(token)
+	t.Setenv("REDIS_CREDS_DIR_PATH", "")
+	t.Setenv("REDIS_USERNAME", "")
+	t.Setenv("REDIS_PASSWORD", token)
+	key := "cluster|info|" + server + "|1.8.3"
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	record := `{"connectionState":{"status":"Successful"},"applicationsCount":3,"cacheInfo":{"resourcesCount":17}}`
+	_, err := writer.Write([]byte(record))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	require.NoError(t, cache.Set(key, record))
+	require.NoError(t, cache.Set(key+".gz", compressed.String()))
 	config, err := json.Marshal(map[string]string{"bearerToken": token})
 	require.NoError(t, err)
 	type clusterSecret struct {
@@ -75,6 +92,12 @@ func productTestAdminClusters(t *testing.T, mux *http.ServeMux) func(func(...str
 	}
 	return func(run func(...string) string) {
 		t.Helper()
+		for _, codec := range []string{"gzip", "none"} {
+			args := []string{"cluster", "stats", "remote", "--replicas=2", "--redis", cache.Addr(), "--port-forward-redis=false", "--redis-compress", codec}
+			require.Equal(t, []string{server, "0", "Successful", "2", "3", "17"}, strings.Fields(strings.Split(strings.TrimSpace(run(args...)), "\n")[1]))
+		}
+		summary := run("cluster", "shards", "--replicas=2", "--redis", cache.Addr(), "--port-forward-redis=false")
+		require.Contains(t, summary, "17 (100%)")
 		before, _, _ := state()
 		out := run("cluster", "namespaces")
 		require.Contains(t, out, server)

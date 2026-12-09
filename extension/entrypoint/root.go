@@ -44,8 +44,6 @@ func newRoot() *cobra.Command {
 	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("cluster", "Manage cluster credentials")))
 	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("app", "Manage applications")))
 	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("appset", "Manage ApplicationSets")))
-	command.AddCommand(compat.NewLoginCommand(&clientOpts))
-	command.AddCommand(compat.NewReloginCommand(&clientOpts))
 	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("repo", "Manage repositories")))
 	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("repocreds", "Manage repository credential templates")))
 	project := compat.NewProductGroup("proj", "Manage projects")

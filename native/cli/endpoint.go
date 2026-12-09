@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"k8s.io/client-go/tools/clientcmd"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -148,7 +151,11 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 		return nil, errCompatibility
 	}
 	if server["server"] == nil || server["server"] == "" {
-		return nil, errors.New("Argo CD server address unspecified")
+		if forwardingRequested(cmd) {
+			server["server"] = "port-forward"
+		} else {
+			return nil, errors.New("Argo CD server address unspecified")
+		}
 	}
 	client, err := nativeTransport(cmd, server)
 	if err != nil {
@@ -178,6 +185,29 @@ func (s productStore) openProfile(cmd *cobra.Command, name string) (*profileAPI,
 func nativeServerOptions(cmd *cobra.Command, stored map[string]any) (map[string]any, error) {
 	f := cmd.Flags()
 	server := maps.Clone(stored)
+	if forwardingRequested(cmd) || server["port-forward"] == true || server["server"] == "port-forward" {
+		server["port-forward"] = true
+		for _, key := range []string{"kube-context", "port-forward-namespace", "server-name"} {
+			if value, err := f.GetString(key); err == nil && value != "" && (f.Changed(key) || server[key] == nil) {
+				server[key] = value
+			}
+		}
+		cfg := forwardConfig(server)
+		if server["kube-context"] == nil {
+			raw, err := cfg.RawConfig()
+			if err != nil {
+				return nil, err
+			}
+			server["kube-context"] = raw.CurrentContext
+		}
+		if server["port-forward-namespace"] == nil {
+			ns, _, err := cfg.Namespace()
+			if err != nil {
+				return nil, err
+			}
+			server["port-forward-namespace"] = ns
+		}
+	}
 	for flag, field := range map[string]string{"grpc-web": "grpc-web", "plaintext": "plain-text", "insecure": "insecure"} {
 		if enabled, _ := f.GetBool(flag); enabled || f.Changed(flag) {
 			server[field] = enabled
@@ -226,11 +256,58 @@ func resolvedTransport(cmd *cobra.Command, server map[string]any) (*api.Client, 
 		headers.Add(k, strings.TrimSpace(v))
 	}
 	retries, _ := f.GetInt("http-retry-max")
+	return openNativeTransport(cmd.Context(), server, headers, retries)
+}
+
+func forwardingRequested(c *cobra.Command) bool {
+	flag, _ := c.Flags().GetBool("port-forward")
+	ns, _ := c.Flags().GetString("port-forward-namespace")
+	return flag || ns != ""
+}
+
+func forwardConfig(server map[string]any) clientcmd.ClientConfig {
+	contextName, _ := server["kube-context"].(string)
+	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(clientcmd.NewDefaultClientConfigLoadingRules(), &clientcmd.ConfigOverrides{CurrentContext: contextName})
+}
+
+func openNativeTransport(ctx context.Context, server map[string]any, headers http.Header, retries int) (*api.Client, error) {
 	endpoint, err := decodeEndpoint(server)
 	if err != nil {
 		return nil, err
 	}
-	return api.NewWithHeaders(endpoint, headers, retries)
+	if server["port-forward"] != true && endpoint.Address != "port-forward" {
+		return api.NewWithHeaders(endpoint, headers, retries)
+	}
+	config := forwardConfig(server)
+	cfg, err := config.ClientConfig()
+	if err != nil {
+		return nil, err
+	}
+	ns, _ := server["port-forward-namespace"].(string)
+	if ns == "" {
+		ns, _, err = config.Namespace()
+		if err != nil {
+			return nil, err
+		}
+	}
+	name, _ := server["server-name"].(string)
+	if name == "" {
+		name = "argocd-server"
+	}
+	if endpoint.Address == "port-forward" || endpoint.Address == "" {
+		endpoint.Address = name + "." + ns + ".svc"
+	}
+	client, err := api.NewWithHeaders(endpoint, headers, retries)
+	if err != nil {
+		return nil, err
+	}
+	port, _, stop, err := openKubeForward(ctx, cfg, ns, "127.0.0.1", 0, 8080, "app.kubernetes.io/name="+name)
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	client.ForwardTo(net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), stop)
+	return client, nil
 }
 
 func decodeEndpoint(server map[string]any) (api.Server, error) {

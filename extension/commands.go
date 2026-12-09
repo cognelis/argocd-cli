@@ -16,7 +16,7 @@ import (
 
 func AddProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 	version, _, _ := root.Find([]string{"version"})
-	login := NewReloginCommand(opts)
+	login := &cobra.Command{Use: "login"}
 	var prepareSpecial func() error
 	resolveSpecial := func(c *cobra.Command) (*profileAPI, error) {
 		if prepareSpecial != nil {
@@ -72,7 +72,7 @@ func AddProfileCommands(root *cobra.Command, opts *argocdclient.ClientOptions) {
 									return err
 								})
 							}
-							if cmd.Annotations["native-action"] == "true" && !(nativeAuth && (opts.PortForward || opts.PortForwardNamespace != "")) {
+							if cmd.Annotations["native-action"] == "true" {
 								prepareSpecial = configure
 							} else if err := configure(); err != nil {
 								return err

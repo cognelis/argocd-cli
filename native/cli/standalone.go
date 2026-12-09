@@ -27,6 +27,23 @@ func NewRoot() *cobra.Command {
 	root.PersistentFlags().String("argocd-context", "", "Argo CD context to use")
 	root.PersistentFlags().String("server", os.Getenv("ARGOCD_SERVER"), "Argo CD server address")
 	root.PersistentFlags().String("auth-token", os.Getenv("ARGOCD_AUTH_TOKEN"), "Argo CD authentication token")
+	root.PersistentFlags().Bool("port-forward", false, "Connect to the Argo CD server through Kubernetes")
+	root.PersistentFlags().String("port-forward-namespace", "", "Kubernetes namespace for port forwarding")
+	root.PersistentFlags().String("kube-context", "", "Kubernetes context to use")
+	for _, flag := range []struct{ name, env, value string }{
+		{"server-name", "ARGOCD_SERVER_NAME", "argocd-server"},
+		{"repo-server-name", "ARGOCD_REPO_SERVER_NAME", "argocd-repo-server"},
+		{"controller-name", "ARGOCD_APPLICATION_CONTROLLER_NAME", "argocd-application-controller"},
+		{"redis-name", "ARGOCD_REDIS_NAME", "argocd-redis"},
+		{"redis-haproxy-name", "ARGOCD_REDIS_HAPROXY_NAME", "argocd-redis-ha-haproxy"},
+		{"redis-compress", "REDIS_COMPRESSION", "gzip"},
+	} {
+		v := os.Getenv(flag.env)
+		if v == "" {
+			v = flag.value
+		}
+		root.PersistentFlags().String(flag.name, v, "Argo CD "+flag.name+" setting")
+	}
 	root.PersistentFlags().Bool("core", false, "Use the Kubernetes API directly")
 	root.PersistentFlags().Bool("plaintext", false, "Disable TLS")
 	root.PersistentFlags().Bool("insecure", false, "Skip server certificate verification")

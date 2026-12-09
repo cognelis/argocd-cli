@@ -43,23 +43,31 @@ func addKubeFlags(c *cobra.Command) clientcmd.ClientConfig {
 	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loading, overrides)
 }
 
+func openAdminKube(cfg clientcmd.ClientConfig) (adminKube, error) {
+	rest, err := cfg.ClientConfig()
+	if err != nil {
+		return adminKube{}, err
+	}
+	ns, _, err := cfg.Namespace()
+	if err != nil {
+		return adminKube{}, err
+	}
+	client, err := dynamic.NewForConfig(rest)
+	if err != nil {
+		return adminKube{}, err
+	}
+	return adminKube{client, ns, cfg}, nil
+}
+
 func addAdminKubeOperation(parent *cobra.Command, c *cobra.Command, run func(*cobra.Command, []string, adminKube) error) {
 	cfg := addKubeFlags(c)
 	c.Annotations = map[string]string{"product": "true"}
 	c.RunE = func(c *cobra.Command, args []string) error {
-		rest, err := cfg.ClientConfig()
+		k, err := openAdminKube(cfg)
 		if err != nil {
 			return err
 		}
-		ns, _, err := cfg.Namespace()
-		if err != nil {
-			return err
-		}
-		client, err := dynamic.NewForConfig(rest)
-		if err != nil {
-			return err
-		}
-		return run(c, args, adminKube{client, ns, cfg})
+		return run(c, args, k)
 	}
 	if old, _, _ := parent.Find([]string{c.Name()}); old != parent {
 		parent.RemoveCommand(old)
@@ -84,6 +92,7 @@ func addNativeAdminKube(root *cobra.Command) {
 	addAdminReconcileDiff(nativeGroup(root, "admin app"))
 	addAdminAllowList(nativeGroup(root, "admin proj"))
 	addAdminClusters(root)
+	addNotifications(root)
 	addAdminBackup(admin)
 	addAdminSettings(root)
 }

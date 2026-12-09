@@ -7,14 +7,6 @@ import (
 	"github.com/cognelis/argocd-cli/native/api"
 )
 
-func profileEndpoint(server map[string]any) (*api.Client, error) {
-	endpoint, err := decodeEndpoint(server)
-	if err != nil {
-		return nil, err
-	}
-	return api.New(endpoint)
-}
-
 func productValidate(ctx context.Context, cfg productNative, exchange bool) (productNative, *api.Identity, error) {
 	selected, err := cfg.selected(cfg.Current)
 	if err != nil {
@@ -25,7 +17,7 @@ func productValidate(ctx context.Context, cfg productNative, exchange bool) (pro
 	if server["core"] == true {
 		return productGRPCSession(ctx, cfg, exchange)
 	}
-	client, err := profileEndpoint(server)
+	client, err := openNativeTransport(ctx, server, nil, 0)
 	if err != nil {
 		return cfg, nil, err
 	}

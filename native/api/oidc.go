@@ -88,6 +88,11 @@ func (c *Client) OIDC(ctx context.Context, previousIssuer string) (*OIDC, error)
 	if external.TLSClientConfig == nil {
 		external.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
+	if c.stopForward != nil {
+		defaults := http.DefaultTransport.(*http.Transport)
+		external.Proxy = defaults.Proxy
+		external.DialContext = defaults.DialContext
+	}
 	external.TLSClientConfig.InsecureSkipVerify = false
 	external.TLSClientConfig.Certificates = nil
 	client := &http.Client{Transport: issuerTransport{c.base, c.http.Transport, external}, CheckRedirect: c.http.CheckRedirect}

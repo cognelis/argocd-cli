@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 type endpointResolver func(*cobra.Command) (*profileAPI, error)
@@ -97,24 +96,10 @@ func nativeEndpoint(s *productStore, selected func() (string, error), resolveSpe
 			}
 		}
 		core, _ := c.Flags().GetBool("core")
-		forward, _ := c.Flags().GetBool("port-forward")
-		namespace, _ := c.Flags().GetString("port-forward-namespace")
-		compat := core || forward || namespace != ""
-		c.InheritedFlags().VisitAll(func(f *pflag.Flag) {
-			if !f.Changed {
-				return
-			}
-			switch f.Name {
-			case "profile", "config-file", "timeout-seconds", "prompts-enabled", "loglevel", "logformat", "grpc-web", "grpc-web-root-path",
-				"config", "argocd-context", "server", "auth-token", "server-crt", "client-crt", "client-crt-key",
-				"insecure", "plaintext", "header", "http-retry-max":
-			default:
-				compat = true
-			}
-		})
+
 		var p *profileAPI
 		var err error
-		if compat {
+		if core {
 			err = errCompatibility
 		} else {
 			p, err = s.openProfile(c, name)

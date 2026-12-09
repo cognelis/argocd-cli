@@ -6,6 +6,10 @@
 
 当前源码中的客户端直接向 Argo CD API 发送应用、ApplicationSet、仓库、项目、证书和集群请求，并原生处理密码登录、OIDC 登录和令牌续期。独立入口已实现部分官方命令，完整发行版仍为其余操作保留上游实现。
 
+通知管理支持读取指定 Kubernetes 命名空间或本地清单。用 `admin notifications trigger run` 验证条件，用 `template notify` 的默认控制台目标预览消息。
+
+使用 `--port-forward-namespace NAMESPACE --kube-context CONTEXT` 可通过 Kubernetes 隧道访问 API。CLI 使用所选 Kubernetes 上下文建立连接，再用所选 Argo CD profile 认证。`admin cluster stats` 和 `admin cluster shards` 从 Redis 读取控制器缓存。
+
 集群命名空间管理、kubeconfig 导出、项目 RBAC 更新和初始密码操作直接使用所选 Kubernetes 上下文。应用、项目和仓库清单可离线生成。单源和多源应用的创建、参数设置和移除直接使用原生客户端。`app manifests` 可读取实际资源或期望清单。使用 `--local` 时从本地仓库读取文件，Helm 和 Kustomize 项目会调用本机对应的渲染工具。
 
 可用 `app sync --preview-changes` 预览同步，或用 `app diff` 比较期望状态与实际状态。普通比较支持 REST。显式要求服务端计算差异或上传本地文件生成清单时，客户端使用 gRPC 或 gRPC-Web，因为 Argo CD 的 REST 网关无法完整传递这些请求。

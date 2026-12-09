@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,6 +40,7 @@ type Client struct {
 	http           *http.Client
 	h2c            *http.Client
 	verifiedTLS    bool
+	stopForward    func()
 }
 
 func New(server Server) (*Client, error) {
@@ -125,7 +127,24 @@ func (c *Client) Address() string {
 	return base.String()
 }
 
+// ForwardTo sends server connections down a Kubernetes tunnel while retaining the TLS identity and HTTP authority.
+func (c *Client) ForwardTo(address string, stop func()) {
+	for _, client := range []*http.Client{c.http, c.h2c} {
+		if client == nil {
+			continue
+		}
+		tr := client.Transport.(*http.Transport)
+		dial := tr.DialContext
+		tr.Proxy = nil
+		tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, address) }
+	}
+	c.stopForward = stop
+}
+
 func (c *Client) Close() {
+	if c.stopForward != nil {
+		defer c.stopForward()
+	}
 	c.http.CloseIdleConnections()
 	if c.h2c != nil {
 		c.h2c.CloseIdleConnections()
