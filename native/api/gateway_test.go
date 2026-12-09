@@ -72,6 +72,10 @@ func TestGeneratedGatewayBindings(t *testing.T) {
 			t.Errorf("sensitive query field %q accepted", field)
 		}
 	}
+	req := map[string]any{"appName": "demo", "liveResources": []map[string]string{{"name": "demo"}}, "targetManifests": []string{token}}
+	if err := c.InvokeREST(t.Context(), "/application.ApplicationService/ServerSideDiff", token, req, nil); !errors.Is(err, ErrUseRPC) {
+		t.Fatal("server-side diff requires a protobuf request body")
+	}
 	if calls.Load() != 3 {
 		t.Fatalf("expected three requests, got %d", calls.Load())
 	}

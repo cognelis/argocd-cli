@@ -8,6 +8,8 @@ The development build sends application, ApplicationSet, repository, project, ce
 
 Administrative commands for cluster namespaces, kubeconfig generation, project RBAC updates and initial passwords use the selected Kubernetes context. Application, project and repository manifests can be generated offline. Application creation and source edits use the native client for single- and multi-source applications. Use `app manifests` to inspect live or desired resources. `--local` reads the local repository and invokes the local Helm or Kustomize executable when the project uses one.
 
+Use `app sync --preview-changes` to review a sync and `app diff` to compare desired and live state. Ordinary comparisons work through REST. Explicit server-side diff and server-side local manifest generation use gRPC or gRPC-Web because the Argo CD REST gateway cannot represent these requests.
+
 ## Install
 
 Install from the public npm registry with Node.js 22.15 or newer. The small npm package downloads one matching native archive from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Subsequent commands work offline.

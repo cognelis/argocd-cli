@@ -23,7 +23,9 @@ func nativeClusters() []nativeAction {
 	set.Flags().StringArray("label", nil, "Set a label (KEY=VALUE)")
 	set.Flags().StringArray("annotation", nil, "Set an annotation (KEY=VALUE)")
 	rotate := &cobra.Command{Use: "rotate-auth SERVER/NAME", Short: "Rotate the cluster bearer token", Args: cobra.ExactArgs(1)}
-	return []nativeAction{{list, readNativeCluster}, {get, readNativeCluster}, {set, setNativeCluster}, {rotate, func(c *cobra.Command, args []string, p *profileAPI) error {
+	remove := &cobra.Command{Use: "rm SERVER/NAME...", Short: "Remove cluster credentials", Args: cobra.MinimumNArgs(1)}
+	remove.Flags().BoolP("yes", "y", false, "Confirm removal of cluster resources")
+	return []nativeAction{{clusterRegistrationCmd(false), registerNativeCluster}, {remove, removeNativeCluster}, {list, readNativeCluster}, {get, readNativeCluster}, {set, setNativeCluster}, {rotate, func(c *cobra.Command, args []string, p *profileAPI) error {
 		if err := p.client.Invoke(c.Context(), clusterService+"RotateAuth", p.token, clusterSelectorRequest(args[0]), nil); err != nil {
 			return err
 		}

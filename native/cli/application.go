@@ -14,15 +14,19 @@ import (
 
 // Keep the original JSON for machine output, including fields introduced by a newer server.
 type applicationRow struct {
-	Metadata  struct{ Name, Namespace, ResourceVersion, UID string }
+	Metadata struct {
+		Name, Namespace, ResourceVersion, UID string
+		Annotations                           map[string]string
+	}
 	Operation *appOperation
 	Spec      struct {
-		Project        string
-		Source         appSource
-		Sources        []appSource
-		SourceHydrator *struct{ DrySource, SyncSource appSource }
-		Destination    struct{ Server, Name, Namespace string }
-		SyncPolicy     struct {
+		IgnoreDifferences []appIgnoreRule
+		Project           string
+		Source            appSource
+		Sources           []appSource
+		SourceHydrator    *struct{ DrySource, SyncSource appSource }
+		Destination       struct{ Server, Name, Namespace string }
+		SyncPolicy        struct {
 			Automated *struct {
 				Enabled *bool
 				Prune   bool
@@ -164,7 +168,7 @@ func nativeApplications() []nativeAction {
 	for _, cmd := range []*cobra.Command{patch, stop} {
 		cmd.Flags().StringP("app-namespace", "N", "", "Namespace of the application")
 	}
-	actions := []nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand(), nativeAppGet(), nativeAppManifests(), nativeAppResources(), nativeAppWait(), nativeAppRollback(), nativeAppDelete()}
+	actions := []nativeAction{{list, listApplications}, {patch, patchApplication}, {stop, terminateApplication}, nativeLogCommand(), nativeHistoryCommand(), nativeAppGet(), nativeAppManifests(), nativeAppSync(), nativeAppDiff(), nativeAppResources(), nativeAppWait(), nativeAppRollback(), nativeAppDelete()}
 	actions = append(actions, nativeAppEdits()...)
 	actions = append(actions, nativeAppSpecCommands()...)
 	return append(actions, nativeResourceCommands()...)

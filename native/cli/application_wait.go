@@ -59,13 +59,19 @@ func includesAppResource(r resourceRef, filters []appSelection) bool {
 	return !hasInclude || included
 }
 
-type appWaitConditions struct{ sync, health, suspended, degraded, deleted, hydrated, operation bool }
+type appWaitConditions struct {
+	sync, health, suspended, degraded, deleted, hydrated, operation, submitted bool
+	previous                                                                   *appOperationState
+}
 
 func (w appWaitConditions) ready(app applicationRow, filters []appSelection) bool {
 	if w.deleted {
 		return false
 	}
 	if w.operation {
+		if w.submitted && (app.Status.OperationState == nil || w.previous != nil && reflect.DeepEqual(w.previous, app.Status.OperationState)) {
+			return false
+		}
 		if app.Operation != nil {
 			return false
 		}
@@ -102,7 +108,8 @@ func (w appWaitConditions) ready(app applicationRow, filters []appSelection) boo
 }
 func appTargets(c *cobra.Command, p *profileAPI, args []string, union bool) ([]string, error) {
 	selector, _ := c.Flags().GetString("selector")
-	if selector == "" {
+	projects, _ := c.Flags().GetStringArray("project")
+	if selector == "" && len(projects) == 0 {
 		if len(args) == 0 {
 			return nil, errors.New("specify an application name or --selector")
 		}
@@ -110,8 +117,15 @@ func appTargets(c *cobra.Command, p *profileAPI, args []string, union bool) ([]s
 	}
 	ns, _ := c.Flags().GetString("app-namespace")
 	var list struct{ Items []applicationRow }
-	if err := p.client.Invoke(c.Context(), applicationService+"List", p.token, map[string]string{"selector": selector, "appNamespace": ns}, &list); err != nil {
+	query := map[string]any{"selector": selector, "appNamespace": ns}
+	if len(projects) > 0 {
+		query["projects"] = projects
+	}
+	if err := p.client.Invoke(c.Context(), applicationService+"List", p.token, query, &list); err != nil {
 		return nil, err
+	}
+	if c.Name() == "sync" && len(list.Items) == 0 {
+		return nil, errors.New("no applications match the requested filters")
 	}
 	names := []string{}
 	if union {
@@ -205,6 +219,9 @@ func waitNativeApplication(c *cobra.Command, p *profileAPI, query map[string]str
 			return nil
 		}
 		app, raw = current, data
+		if app.Operation != nil {
+			conditions.previous = nil
+		}
 		if event == "DELETED" {
 			if conditions.deleted {
 				return io.EOF
@@ -273,6 +290,9 @@ func waitNativeApplication(c *cobra.Command, p *profileAPI, query map[string]str
 				if err := json.Unmarshal(raw, &app); err != nil {
 					return nil, err
 				}
+			}
+			if operation != nil {
+				operation.finalSyncStatus = app.Status.Sync.Status
 			}
 			return operation, render()
 		}

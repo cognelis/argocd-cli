@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"google.golang.org/protobuf/types/dynamicpb"
 	"io"
 
 	"connectrpc.com/connect"
@@ -61,7 +62,7 @@ func (c *Client) Watch(ctx context.Context, method, token string, in any, receiv
 	if err != nil {
 		return err
 	}
-	client, req, err := c.rpcRequest(protocol, method, token, in, true)
+	client, req, err := c.rpcRequest(protocol, method, token, in, connect.StreamTypeServer)
 	if err != nil {
 		return err
 	}
@@ -80,4 +81,47 @@ func (c *Client) Watch(ctx context.Context, method, token string, in any, receiv
 		}
 	}
 	return rpcError(ctx, stream.Err())
+}
+
+// Upload uses protobuf for the manifest stream. The Argo JSON gateway decodes
+// with encoding/json and cannot populate the query/chunk protobuf oneof.
+func (c *Client) Upload(ctx context.Context, method, token string, produce func(send func(any) error) error, out any) error {
+	protocol, err := c.RPCProtocol(ctx, token)
+	if err != nil {
+		return errors.New("server-side manifest generation requires a gRPC or gRPC-Web endpoint")
+	}
+	client, req, err := c.rpcRequest(protocol, method, token, nil, connect.StreamTypeClient)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream := client.CallClientStream(ctx)
+	for k, values := range req.Header() {
+		for _, v := range values {
+			stream.RequestHeader().Add(k, v)
+		}
+	}
+	if err := produce(func(v any) error {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		msg := dynamicpb.NewMessage(req.Msg.Descriptor())
+		if err := decodeRequest(b, msg); err != nil {
+			return errors.New("invalid upload frame")
+		}
+		return stream.Send(msg)
+	}); err != nil && !errors.Is(err, io.EOF) {
+		return rpcError(ctx, err)
+	}
+	response, err := stream.CloseAndReceive()
+	if err != nil {
+		return rpcError(ctx, err)
+	}
+	b, err := json.Marshal(resourceJSON(response.Msg.ProtoReflect()))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
 }

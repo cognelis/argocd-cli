@@ -75,6 +75,13 @@ func (s *productApps) Watch(q *appapi.ApplicationQuery, stream appapi.Applicatio
 	a.Name = q.GetName()
 	e := &appv1.ApplicationWatchEvent{Type: "DELETED", Application: *a}
 	switch q.GetName() {
+	case "sync-blocking":
+		require.Equal(s.t, "140", q.GetResourceVersion())
+		e.Type = "MODIFIED"
+		stamp := meta.NewTime(time.Unix(8000, 0).UTC())
+		e.Application.Status.ReconciledAt = &stamp
+		e.Application.Status.OperationState.FinishedAt = &stamp
+		e.Application.Status.OperationState.Message = "new operation completed"
 	case "life-reconnect":
 		if s.reconnects.Add(1)%2 == 1 {
 			require.Equal(s.t, "140", q.GetResourceVersion())

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -92,6 +93,13 @@ func readKubeClusters(c *cobra.Command, k adminKube) (map[string]*kubeCluster, e
 
 func addAdminClusters(root *cobra.Command) {
 	parent := nativeGroup(root, "admin cluster")
+	spec := clusterRegistrationCmd(true)
+	spec.Annotations = map[string]string{"product": "true"}
+	spec.RunE = func(c *cobra.Command, args []string) error { return registerNativeCluster(c, args, nil) }
+	if old, _, _ := parent.Find([]string{spec.Name()}); old != parent {
+		parent.RemoveCommand(old)
+	}
+	parent.AddCommand(spec)
 	c := &cobra.Command{Use: "namespaces", Short: "List namespaces managed on each cluster", Args: cobra.NoArgs}
 	addAdminKubeOperation(parent, c, clusterNamespaces)
 	for _, name := range []string{"enable-namespaced-mode", "disable-namespaced-mode"} {
@@ -233,17 +241,28 @@ func clusterNamespaces(c *cobra.Command, args []string, k adminKube) error {
 	return w.Flush()
 }
 
+func clusterSecretName(server string) (string, error) {
+	u, err := url.ParseRequestURI(server)
+	if err != nil {
+		return "", err
+	}
+	host := u.Hostname()
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.String()
+	}
+	h := fnv.New32a()
+	fmt.Fprint(h, server)
+	return fmt.Sprintf("cluster-%s-%d", strings.ReplaceAll(strings.ToLower(host), ":", "-"), h.Sum32()), nil
+}
+
 func (cl *kubeCluster) saveNamespaces(c *cobra.Command, k adminKube) error {
 	client := k.namespaced(kubeSecrets)
 	create := cl.secret == nil
 	if create {
-		u, err := url.ParseRequestURI(cl.server)
+		name, err := clusterSecretName(cl.server)
 		if err != nil {
 			return err
 		}
-		h := fnv.New32a()
-		fmt.Fprint(h, cl.server)
-		name := fmt.Sprintf("cluster-%s-%d", strings.ReplaceAll(strings.ToLower(u.Hostname()), ":", "-"), h.Sum32())
 		cl.secret = &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Secret"}}
 		cl.secret.SetName(name)
 		cl.secret.SetNamespace(k.namespace)

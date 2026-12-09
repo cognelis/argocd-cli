@@ -50,6 +50,7 @@ import (
 
 // These spies receive the decoded requests through the official generated gateway.
 type productApps struct {
+	syncs, uploads atomic.Int32
 	appapi.UnimplementedApplicationServiceServer
 	t                                                                *testing.T
 	patches, stops, resourceUpdates, resourceDeletes                 atomic.Int32
@@ -58,6 +59,13 @@ type productApps struct {
 }
 
 func (s *productApps) Get(_ context.Context, req *appapi.ApplicationQuery) (*appv1.Application, error) {
+	if strings.HasPrefix(req.GetName(), "sync-") {
+		require.Equal(s.t, "ns", req.GetAppNamespace())
+		if req.GetName() == "sync-blocking" {
+			return s.lifecycleApp(req), nil
+		}
+		return productSyncFixture(req.GetName()), nil
+	}
 	if req.GetName() == "local-app" {
 		require.Equal(s.t, "ns", req.GetAppNamespace())
 		return &appv1.Application{ObjectMeta: meta.ObjectMeta{Name: "local-app", Namespace: "ns"}, Spec: appv1.ApplicationSpec{Project: "local-proj", Source: &appv1.ApplicationSource{Path: "."}, Destination: appv1.ApplicationDestination{Name: "work", Namespace: "delivery"}}}, nil
@@ -104,6 +112,10 @@ func (s *productApps) PodLogs(q *appapi.ApplicationPodLogsQuery, stream appapi.A
 }
 
 func (s *productApps) List(_ context.Context, q *appapi.ApplicationQuery) (*appv1.ApplicationList, error) {
+	if q.GetSelector() == "pipeline=sync" {
+		require.Equal(s.t, []string{"ops"}, q.Projects)
+		return &appv1.ApplicationList{Items: []appv1.Application{*productSyncFixture("sync-alpha"), *productSyncFixture("sync-beta")}}, nil
+	}
 	if q.GetSelector() == "for=deletion" {
 		require.Equal(s.t, "ns", q.GetAppNamespace())
 		return &appv1.ApplicationList{Items: []appv1.Application{{ObjectMeta: meta.ObjectMeta{Name: "life-delete-selector", Namespace: "ns"}}}}, nil
@@ -144,6 +156,9 @@ func (s *productApps) GetResource(_ context.Context, q *appapi.ApplicationResour
 }
 
 func (s *productApps) ManagedResources(_ context.Context, q *appapi.ResourcesQuery) (*appapi.ManagedResourcesResponse, error) {
+	if strings.HasPrefix(q.GetApplicationName(), "sync-") {
+		return productSyncResources(q.GetApplicationName()), nil
+	}
 	require.Equal(s.t, "ns", q.GetAppNamespace())
 	if q.GetApplicationName() == "read-app" {
 		return &appapi.ManagedResourcesResponse{Items: []*appv1.ResourceDiff{{Group: "apps", Kind: "Deployment", Name: "worker", Namespace: "workloads", LiveState: workloadFixture, TargetState: strings.ReplaceAll(workloadFixture, "worker", "updated-worker")}}}, nil
@@ -390,6 +405,7 @@ func TestProductBinaryLogin(t *testing.T) {
 	require.NoError(t, settingsapi.RegisterSettingsServiceHandlerServer(t.Context(), gateway, settingsAPI))
 	repos := productRegisterRepos(t, rpc, gateway)
 	clusters := productRegisterClusters(t, rpc, gateway)
+	testRegistration := productClusterRegistration(t, clusters)
 	certs := productRegisterCerts(t, rpc, gateway)
 	sets := &productSets{t: t}
 	setapi.RegisterApplicationSetServiceServer(rpc, sets)
@@ -596,12 +612,14 @@ func TestProductBinaryLogin(t *testing.T) {
 			fail := func(args ...string) string {
 				return runBinary(binary, false, "", append([]string{"--profile", "b"}, args...)...)
 			}
+			productTestSyncAndDiff(t, binary, ingress, apps, check, fail)
 			productTestAppLifecycle(t, check, fail)
 			productTestRepos(t, check, fail)
 			productTestRoles(t, check, fail)
 			productTestWindows(t, check, fail)
 			productTestIntegrity(t, check, fail)
 			productTestClusters(t, check, fail)
+			testRegistration(check, fail)
 			productTestEdits(t, check, fail)
 			productTestCerts(t, check, fail, serv.Certificate().Raw)
 			var versionInfo struct{ Client, Server map[string]string }
@@ -661,6 +679,8 @@ func TestProductBinaryLogin(t *testing.T) {
 	}
 	require.EqualValues(t, 12, certs.created.Load())
 	require.EqualValues(t, 6, certs.deleted.Load())
+	require.EqualValues(t, 6, clusters.registered.Load())
+	require.EqualValues(t, 6, clusters.removed.Load())
 	require.EqualValues(t, 6, clusters.updated.Load())
 	require.EqualValues(t, 6, clusters.rotated.Load())
 	require.EqualValues(t, 12, repos.creates.Load())

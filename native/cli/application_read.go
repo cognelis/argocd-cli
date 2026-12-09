@@ -17,6 +17,7 @@ import (
 
 type appOperation struct{ Sync *struct{ DryRun bool } }
 type appOperationState struct {
+	finalSyncStatus       string
 	Operation             appOperation
 	Phase, Message        string
 	StartedAt, FinishedAt *time.Time

@@ -22,10 +22,7 @@ import (
 )
 
 func newRoot() *cobra.Command {
-	var (
-		clientOpts argocdclient.ClientOptions
-		pathOpts   = clientcmd.NewDefaultPathOptions()
-	)
+	var clientOpts argocdclient.ClientOptions
 
 	command := &cobra.Command{
 		Use:   "argocd-cli",
@@ -44,8 +41,8 @@ func newRoot() *cobra.Command {
 
 	command.AddCommand(compat.NewCompletionCommand())
 	command.AddCommand(initialize.InitCommand(compat.NewProductVersion()))
-	command.AddCommand(initialize.InitCommand(compat.NewClusterCommand(&clientOpts, pathOpts)))
-	command.AddCommand(initialize.InitCommand(compat.NewApplicationCommand(&clientOpts)))
+	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("cluster", "Manage cluster credentials")))
+	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("app", "Manage applications")))
 	command.AddCommand(initialize.InitCommand(compat.NewProductGroup("appset", "Manage ApplicationSets")))
 	command.AddCommand(compat.NewLoginCommand(&clientOpts))
 	command.AddCommand(compat.NewReloginCommand(&clientOpts))

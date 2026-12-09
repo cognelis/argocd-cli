@@ -74,8 +74,12 @@ func revisionManifests(c *cobra.Command, p *profileAPI, request map[string]any) 
 	if err := p.client.Invoke(c.Context(), applicationService+"GetManifests", p.token, request, &result); err != nil {
 		return nil, err
 	}
-	docs := make([]map[string]any, 0, len(result.Manifests))
-	for _, v := range result.Manifests {
+	return parseAppManifests(result.Manifests)
+}
+
+func parseAppManifests(manifests []string) ([]map[string]any, error) {
+	docs := make([]map[string]any, 0, len(manifests))
+	for _, v := range manifests {
 		doc, err := parseManifest([]byte(v))
 		if err != nil {
 			return nil, err

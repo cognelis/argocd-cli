@@ -149,6 +149,10 @@ func routeFor(method string, in any) (binding, string, url.Values, any, error) {
 		return binding{}, "", nil, nil, err
 	}
 	for _, r := range table[method] {
+		// The GET binding cannot encode repeated ResourceDiff messages and would put manifests in proxy logs.
+		if method == "/application.ApplicationService/ServerSideDiff" && (values["liveResources"] != nil || values["targetManifests"] != nil) {
+			return binding{}, "", nil, nil, ErrUseRPC
+		}
 		p, ok := bindPath(r.Path, values)
 		if !ok {
 			continue

@@ -8,6 +8,8 @@
 
 集群命名空间管理、kubeconfig 导出、项目 RBAC 更新和初始密码操作直接使用所选 Kubernetes 上下文。应用、项目和仓库清单可离线生成。单源和多源应用的创建、参数设置和移除直接使用原生客户端。`app manifests` 可读取实际资源或期望清单。使用 `--local` 时从本地仓库读取文件，Helm 和 Kustomize 项目会调用本机对应的渲染工具。
 
+可用 `app sync --preview-changes` 预览同步，或用 `app diff` 比较期望状态与实际状态。普通比较支持 REST。显式要求服务端计算差异或上传本地文件生成清单时，客户端使用 gRPC 或 gRPC-Web，因为 Argo CD 的 REST 网关无法完整传递这些请求。
+
 ## 安装
 
 使用 Node.js 22.15 或更高版本从公共 npm 安装。小型 npm 包按系统和 CPU 从 GitHub Releases 下载一个原生包，并按包内固定的 SHA-256 校验。禁用安装脚本时会在首次运行时下载，之后可以离线使用。

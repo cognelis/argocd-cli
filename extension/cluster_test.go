@@ -15,8 +15,9 @@ import (
 
 type productClusters struct {
 	clusterapi.UnimplementedClusterServiceServer
-	t                *testing.T
-	rotated, updated atomic.Int32
+	t                                     *testing.T
+	rotated, updated, registered, removed atomic.Int32
+	server, token                         string
 }
 
 func productRegisterClusters(t *testing.T, rpc *grpc.Server, gateway *runtime.ServeMux) *productClusters {
@@ -36,6 +37,9 @@ func (s *productClusters) List(context.Context, *clusterapi.ClusterQuery) (*appv
 }
 func (s *productClusters) Get(_ context.Context, q *clusterapi.ClusterQuery) (*appv1.Cluster, error) {
 	require.NotNil(s.t, q.Id)
+	if q.Id.Value == "target" {
+		return &appv1.Cluster{Name: "target", Server: s.server}, nil
+	}
 	if q.Id.Type == "name" {
 		require.Equal(s.t, "work", q.Id.Value)
 	} else {

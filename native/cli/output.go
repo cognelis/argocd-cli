@@ -112,6 +112,14 @@ func productOutputFlags(cmd *cobra.Command) {
 
 // Keep upstream plugin dispatch and exit handling for native Argo CD commands.
 func ProductCommandError(cmd *cobra.Command, err error) int {
+	var diff appDiffExit
+	if errors.As(err, &diff) {
+		return int(diff)
+	}
+	if cmd != nil && cmd.Name() == "diff" && cmd.Annotations["native-action"] == "true" {
+		fmt.Fprintln(cmd.ErrOrStderr(), err)
+		return 2
+	}
 	if cmd == nil || cmd.Annotations["product"] != "true" {
 		return 0
 	}

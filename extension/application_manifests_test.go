@@ -7,11 +7,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func (s *productApps) GetManifests(_ context.Context, q *appapi.ApplicationManifestQuery) (*repoapi.ManifestResponse, error) {
 	require.Equal(s.t, "ns", q.GetAppNamespace())
+	if strings.HasPrefix(q.GetName(), "sync-") {
+		data := productSyncResources(q.GetName()).Items[0].TargetState
+		return &repoapi.ManifestResponse{Manifests: []string{data}}, nil
+	}
 	require.Equal(s.t, "read-app", q.GetName())
 	require.Equal(s.t, []string{"test-revision"}, q.Revisions)
 	require.Equal(s.t, []int64{2}, q.SourcePositions)

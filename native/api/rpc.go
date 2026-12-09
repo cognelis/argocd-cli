@@ -91,12 +91,12 @@ func lookupMethod(method string) (protoreflect.MethodDescriptor, error) {
 	return m, nil
 }
 
-func (c *Client) rpcRequest(protocol, method, token string, body any, serverStream bool) (*connect.Client[dynamicpb.Message, dynamicpb.Message], *connect.Request[dynamicpb.Message], error) {
+func (c *Client) rpcRequest(protocol, method, token string, body any, streamType connect.StreamType) (*connect.Client[dynamicpb.Message, dynamicpb.Message], *connect.Request[dynamicpb.Message], error) {
 	m, err := lookupMethod(method)
 	if err != nil {
 		return nil, nil, err
 	}
-	if m.IsStreamingClient() || m.IsStreamingServer() != serverStream {
+	if m.IsStreamingClient() != (streamType == connect.StreamTypeClient) || m.IsStreamingServer() != (streamType == connect.StreamTypeServer) {
 		return nil, nil, errors.New("unexpected Argo CD RPC method type")
 	}
 	msg := dynamicpb.NewMessage(m.Input())
@@ -155,7 +155,7 @@ func rpcError(ctx context.Context, err error) error {
 }
 
 func (c *Client) rpc(ctx context.Context, protocol, method, token string, body, result any) error {
-	client, req, err := c.rpcRequest(protocol, method, token, body, false)
+	client, req, err := c.rpcRequest(protocol, method, token, body, connect.StreamTypeUnary)
 	if err != nil {
 		return err
 	}
