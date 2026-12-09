@@ -14,22 +14,21 @@ import publish
 
 
 class PublishTests(unittest.TestCase):
-    def test_verify_all_then_resume_in_platform_order(self):
+    def test_publish_only_the_verified_launcher(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            files = [f"argocd-cli-0.1.0-{p}.tgz" for p in publish.PLATFORMS] + ["cognelis-argocd-cli-0.1.0.tgz"]
-            sums = root / "SHA256SUMS"
-            sums.write_text("".join(f"{hashlib.sha256(f.encode()).hexdigest()}  {f}\n" for f in files))
-            for f in files:
-                (root / f).write_text(f)
-            (root / files[-1]).write_text("corrupt")
+            launcher = root / "cognelis-argocd-cli-0.1.1.tgz"
+            (root / "SHA256SUMS").write_text(f"{hashlib.sha256(b'launcher').hexdigest()}  {launcher.name}\n")
             with patch.object(publish, "urlopen") as lookup, patch.object(publish.subprocess, "run") as upload:
+                launcher.write_bytes(b"corrupt")
                 with self.assertRaisesRegex(ValueError, "mismatch"):
-                    publish.publish(root, "0.1.0")
+                    publish.publish(root, "0.1.1")
                 lookup.assert_not_called()
-                (root / files[-1]).write_text(files[-1])
-                integrity = "sha512-" + base64.b64encode(hashlib.sha512(files[0].encode()).digest()).decode()
-                found = io.BytesIO(json.dumps({"dist": {"integrity": integrity}}).encode())
-                lookup.side_effect = [found] + [HTTPError("", 404, "missing", {}, None)] * 4
-                publish.publish(root, "0.1.0")
-                self.assertEqual([Path(c.args[0][2]).name for c in upload.call_args_list], files[1:])
+                launcher.write_bytes(b"launcher")
+                integrity = "sha512-" + base64.b64encode(hashlib.sha512(b"launcher").digest()).decode()
+                lookup.return_value = io.BytesIO(json.dumps({"dist": {"integrity": integrity}}).encode())
+                publish.publish(root, "0.1.1")
+                upload.assert_not_called()
+                lookup.side_effect = HTTPError("", 404, "missing", {}, None)
+                publish.publish(root, "0.1.1")
+                self.assertEqual(Path(upload.call_args.args[0][2]), launcher.resolve())

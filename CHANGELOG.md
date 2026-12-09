@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 2026-12-09
+
+- Strip debug information from the full upstream binary for smaller downloads and installations.
+- Publish one small npm package. It verifies and installs only the matching native archive from GitHub Releases.
+
 ## 0.1.0 — 2026-12-09
 
 - Publish `@cognelis/argocd-cli` with native npm packages for macOS and Linux on ARM64 and x64. npm selects the matching binary without an install script.

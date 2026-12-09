@@ -81,7 +81,7 @@ def main():
             run("git", "apply", "--whitespace=nowarn", str(ROOT / "extension" / patch), cwd=source)
         prepare_ui(source, build / "ui-cache" / (REVISION + ".zip"))
         run("gofmt", "-w", *sorted(str(f) for f in (source/"cmd/argocd/commands").glob("product_*.go")))
-        run("make", "argocd-all", "BIN_NAME=argocd-cli", "GIT_TAG=" + TAG, cwd=source)
+        run("make", "argocd-all", "BIN_NAME=argocd-cli", "LDFLAGS=-s -w", "GIT_TAG=" + TAG, cwd=source)
         dist = ROOT / "dist"
         dist.mkdir(exist_ok=True)
         candidate = source / "dist/argocd-cli"

@@ -6,7 +6,7 @@
 
 ## 安装
 
-使用 Node.js 22.15 或更高版本从公共 npm 安装。npm 会按系统和 CPU 选择原生包。
+使用 Node.js 22.15 或更高版本从公共 npm 安装。小型 npm 包按系统和 CPU 从 GitHub Releases 下载一个原生包，并按包内固定的 SHA-256 校验。禁用安装脚本时会在首次运行时下载，之后可以离线使用。
 
 ```sh
 npm install --global @cognelis/argocd-cli
@@ -16,7 +16,7 @@ argocd-cli --version
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.1.0-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.1.1-darwin-arm64.tgz
 argocd-cli --version
 ```
 
