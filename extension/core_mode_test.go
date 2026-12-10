@@ -85,6 +85,11 @@ func TestProductCoreRuntime(t *testing.T) {
 	app, err := sv.Applications(ns).Create(ctx, &argo.Application{ObjectMeta: meta.ObjectMeta{Name: "example", Namespace: ns, Labels: map[string]string{"fixture": "local"}}, Spec: argo.ApplicationSpec{Project: "default", Source: &argo.ApplicationSource{RepoURL: "https://repo.invalid/example", Path: "deploy", TargetRevision: productTestRevision}, Destination: argo.ApplicationDestination{Server: "https://kubernetes.default.svc", Namespace: ns}}, Status: argo.ApplicationStatus{Sync: argo.SyncStatus{Status: "Synced"}}}, meta.CreateOptions{})
 	require.NoError(t, err)
 	dir := t.TempDir()
+	_, err = sv.Applications(ns).Create(ctx, &argo.Application{
+		ObjectMeta: meta.ObjectMeta{Name: "neighbor", Namespace: ns, Labels: app.Labels},
+		Spec:       app.Spec,
+	}, meta.CreateOptions{})
+	require.NoError(t, err)
 	server := grpc.NewServer()
 	service := new(productReconcileRepo)
 	repo.RegisterRepoServerServiceServer(server, service)
@@ -150,7 +155,7 @@ func TestProductCoreRuntime(t *testing.T) {
 		return string(out)
 	}
 	report := filepath.Join(dir, "report.json")
-	base := []string{"admin", "app", "get-reconcile-results", report, "--kubeconfig", kubeFile, "--context", "selected", "--o", "json", "--l", "fixture=local"}
+	base := []string{"admin", "app", "get-reconcile-results", report, "--kubeconfig", kubeFile, "--context", "selected", "--o", "json", "--application", app.Name}
 	run(base...)
 	read := func() map[string]any {
 		t.Helper()
@@ -162,11 +167,18 @@ func TestProductCoreRuntime(t *testing.T) {
 		return data.Applications[0]
 	}
 	require.Equal(t, "example", read()["name"])
+	for _, extra := range [][]string{{"--l", "fixture=absent"}, {"--l", "fixture=absent", "--refresh"}} {
+		out, err := exec.CommandContext(ctx, bin, append(base, extra...)...).CombinedOutput()
+		require.Error(t, err)
+		require.Contains(t, string(out), "no application matches")
+	}
 
-	run(append(base, "--refresh", "--repo-server", strings.TrimPrefix(remote.URL, "https://"))...)
+	refreshArgs := append(base, "--refresh", "--repo-server", strings.TrimPrefix(remote.URL, "https://"))
+	require.Empty(t, run(refreshArgs...))
 	result := read()
 	require.Positive(t, service.calls.Load())
 	require.Equal(t, "OutOfSync", result["sync"].(map[string]any)["status"], "%+v", result)
+	require.Contains(t, run(append(refreshArgs, "--loglevel", "info")...), "Comparing app state")
 	after, err := sv.Applications(ns).Get(ctx, app.Name, meta.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, app.ResourceVersion, after.ResourceVersion)

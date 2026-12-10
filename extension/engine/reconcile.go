@@ -14,6 +14,7 @@ import (
 
 	"github.com/argoproj/argo-cd/gitops-engine/pkg/health"
 	"github.com/argoproj/argo-cd/gitops-engine/pkg/utils/kube"
+	log "github.com/sirupsen/logrus"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -47,7 +48,16 @@ type reconcileResults struct {
 	Applications []appReconcileResult `json:"applications"`
 }
 
-func (localBackend) Compare(ctx context.Context, o engine.Options, address, selector string, ssd bool, timeout time.Duration) (json.RawMessage, error) {
+func (localBackend) Compare(ctx context.Context, o engine.Options, address string, selection metav1.ListOptions, ssd bool, timeout time.Duration) (json.RawMessage, error) {
+	level := log.ErrorLevel
+	if o.LogLevel != "" {
+		explicit, err := log.ParseLevel(o.LogLevel)
+		if err != nil {
+			return nil, err
+		}
+		level = explicit
+	}
+	log.SetLevel(level)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	restore := v1alpha1.BindLocalKube(o.Kube)
@@ -60,7 +70,7 @@ func (localBackend) Compare(ctx context.Context, o engine.Options, address, sele
 	if err != nil {
 		return nil, err
 	}
-	items, err := reconcileApplications(ctx, k, app, o.Namespace, localRepo(ctx, o, k, address), selector, newLiveStateCache, ssd, normalizers.IgnoreNormalizerOpts{JQExecutionTimeout: timeout})
+	items, err := reconcileApplications(ctx, k, app, o.Namespace, localRepo(ctx, o, k, address), selection, newLiveStateCache, ssd, normalizers.IgnoreNormalizerOpts{JQExecutionTimeout: timeout})
 	if err != nil {
 		return nil, err
 	}
@@ -72,30 +82,36 @@ func reconcileApplications(
 	appClientset appclientset.Interface,
 	namespace string,
 	repoServerClient reposerverclient.Clientset,
-	selector string,
+	selection metav1.ListOptions,
 	createLiveStateCache func(argoDB db.ArgoDB, appInformer kubecache.SharedIndexInformer, settingsMgr *settings.SettingsManager, server *metrics.MetricsServer) cache.LiveStateCache,
 	serverSideDiff bool,
 	ignoreNormalizerOpts normalizers.IgnoreNormalizerOpts,
 ) ([]appReconcileResult, error) {
+	appsList, err := appClientset.ArgoprojV1alpha1().Applications(namespace).List(ctx, selection)
+	if err != nil {
+		return nil, fmt.Errorf("error listing namespaced apps: %w", err)
+	}
+	if selection.FieldSelector != "" && len(appsList.Items) == 0 {
+		return nil, fmt.Errorf("no application matches %s and the supplied labels", selection.FieldSelector)
+	}
 	settingsMgr := settings.NewSettingsManager(ctx, kubeClientset, namespace)
 	argoDB := db.NewDB(namespace, settingsMgr, kubeClientset)
-	appInformerFactory := appinformers.NewSharedInformerFactoryWithOptions(
-		appClientset,
-		1*time.Hour,
+	apps := appinformers.NewSharedInformerFactoryWithOptions(appClientset, time.Hour,
 		appinformers.WithNamespace(namespace),
-		appinformers.WithTweakListOptions(func(_ *metav1.ListOptions) {}),
-	)
+		appinformers.WithTweakListOptions(func(o *metav1.ListOptions) { o.FieldSelector = selection.FieldSelector }),
+	).Argoproj().V1alpha1().Applications()
+	projects := appinformers.NewSharedInformerFactoryWithOptions(appClientset, time.Hour, appinformers.WithNamespace(namespace)).Argoproj().V1alpha1().AppProjects()
 
-	appInformer := appInformerFactory.Argoproj().V1alpha1().Applications().Informer()
-	projInformer := appInformerFactory.Argoproj().V1alpha1().AppProjects().Informer()
+	appInformer := apps.Informer()
+	projInformer := projects.Informer()
 	go appInformer.Run(ctx.Done())
 	go projInformer.Run(ctx.Done())
 	if !kubecache.WaitForCacheSync(ctx.Done(), appInformer.HasSynced, projInformer.HasSynced) {
 		return nil, stderrors.New("failed to sync cache")
 	}
 
-	appLister := appInformerFactory.Argoproj().V1alpha1().Applications().Lister()
-	projLister := appInformerFactory.Argoproj().V1alpha1().AppProjects().Lister()
+	appLister := apps.Lister()
+	projLister := projects.Lister()
 	server, err := metrics.NewMetricsServer("", appLister, func(_ any) bool {
 		return true
 	}, func(_ *http.Request) error {
@@ -134,11 +150,6 @@ func reconcileApplications(
 		serverSideDiff,
 		ignoreNormalizerOpts,
 	)
-
-	appsList, err := appClientset.ArgoprojV1alpha1().Applications(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
-	if err != nil {
-		return nil, fmt.Errorf("error listing namespaced apps: %w", err)
-	}
 
 	sort.Slice(appsList.Items, func(i, j int) bool {
 		return appsList.Items[i].Spec.Destination.Server < appsList.Items[j].Spec.Destination.Server

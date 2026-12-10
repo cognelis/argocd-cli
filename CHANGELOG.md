@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select a single Application by Kubernetes name with `admin app get-reconcile-results --application NAME` for stored reports and fresh comparisons. Successful local comparisons are quiet by default. Pass an explicit `--loglevel` to inspect controller logs.
+
 - Guide agents through selecting and installing the full edition for Kubernetes-only access and local reconciliation reports while keeping the default npm client available.
 
 ## 0.2.0 — 2026-12-10

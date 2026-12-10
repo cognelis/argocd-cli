@@ -15,7 +15,9 @@ import (
 	"github.com/spf13/cobra"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/yaml"
@@ -105,6 +107,7 @@ func addAdminEngine(root *cobra.Command) {
 	f := cmd.Flags()
 	f.String("repo-server", "", "Repository server address for fresh comparisons")
 	f.String("l", "", "Application label selector")
+	f.String("application", "", "Select one Application by name in the selected namespace")
 	f.String("o", "yaml", "Output format (yaml or json)")
 	f.Bool("refresh", false, "Recalculate application reconciliation")
 	f.Bool("server-side-diff", false, "Use server-side diff for fresh comparisons")
@@ -115,6 +118,14 @@ func addAdminEngine(root *cobra.Command) {
 			return errors.New("expected yaml or json output")
 		}
 		selector, _ := f.GetString("l")
+		selection := meta.ListOptions{LabelSelector: selector}
+		if f.Changed("application") {
+			name, _ := f.GetString("application")
+			if len(validation.IsDNS1123Subdomain(name)) != 0 {
+				return errors.New("--application requires a valid Kubernetes object name")
+			}
+			selection.FieldSelector = fields.OneTermEqualSelector("metadata.name", name).String()
+		}
 		refresh, _ := f.GetBool("refresh")
 		var report []byte
 		var err error
@@ -122,6 +133,9 @@ func addAdminEngine(root *cobra.Command) {
 			opts, err := engineOptions(c, k.config)
 			if err != nil {
 				return err
+			}
+			if f.Changed("loglevel") {
+				opts.LogLevel, _ = f.GetString("loglevel")
 			}
 			backend, err := engine.Load()
 			if err != nil {
@@ -133,14 +147,17 @@ func addAdminEngine(root *cobra.Command) {
 			if timeout <= 0 {
 				return errors.New("ignore normalizer timeout must be positive")
 			}
-			report, err = backend.Compare(c.Context(), opts, address, selector, ssd, timeout)
+			report, err = backend.Compare(c.Context(), opts, address, selection, ssd, timeout)
 			if err != nil {
 				return err
 			}
 		} else {
-			apps, err := listKubeResources(c.Context(), k.namespaced(kubeApplications), selector)
+			apps, err := listKubeResourcesWithOptions(c.Context(), k.namespaced(kubeApplications), selection)
 			if err != nil {
 				return err
+			}
+			if selection.FieldSelector != "" && len(apps) == 0 {
+				return fmt.Errorf("no application matches %s and the supplied labels", selection.FieldSelector)
 			}
 			var items []map[string]any
 			for _, app := range apps {

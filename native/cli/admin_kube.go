@@ -133,7 +133,11 @@ func initialClusterPassword(c *cobra.Command, _ []string, k adminKube) error {
 }
 
 func listKubeResources(ctx context.Context, client dynamic.ResourceInterface, selector string) ([]unstructured.Unstructured, error) {
-	opts := meta.ListOptions{LabelSelector: selector, Limit: 500}
+	return listKubeResourcesWithOptions(ctx, client, meta.ListOptions{LabelSelector: selector})
+}
+
+func listKubeResourcesWithOptions(ctx context.Context, client dynamic.ResourceInterface, opts meta.ListOptions) ([]unstructured.Unstructured, error) {
+	opts.Limit = 500
 	var objects []unstructured.Unstructured
 	for {
 		result, err := client.List(ctx, opts)
