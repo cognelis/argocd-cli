@@ -11,9 +11,9 @@ import (
 	"github.com/spf13/pflag"
 )
 
-func upstreamVersionRequested(cmd *cobra.Command) bool {
-	upstream, _ := cmd.Flags().GetBool("upstream")
-	return upstream || cmd.Flags().Changed("client")
+func upstreamVersionRequested(flags *pflag.FlagSet) bool {
+	upstream, _ := flags.GetBool("upstream")
+	return upstream || flags.Changed("client")
 }
 
 func NewProductVersion() *cobra.Command {
@@ -30,7 +30,7 @@ func NewProductVersion() *cobra.Command {
 	var duplicate bool
 	f.VisitAll(func(f *pflag.Flag) { f.Value = &productOnce{Value: f.Value, deferredDuplicate: &duplicate} })
 	cmd.PreRunE = func(c *cobra.Command, _ []string) error {
-		if duplicate && !upstreamVersionRequested(c) {
+		if duplicate && !upstreamVersionRequested(c.Flags()) {
 			return productUsage("option specified multiple times")
 		}
 		return nil
@@ -48,7 +48,7 @@ func configureVersion(cmd *cobra.Command, resolve endpointResolver) {
 				return productUsage("--out-file requires a path")
 			}
 		}
-		if !upstreamVersionRequested(c) {
+		if !upstreamVersionRequested(c.Flags()) {
 			switch format {
 			case "", "auto", "text", "table", "json", "raw", "short", "wide", "yaml":
 			default:

@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const productVersion = "0.2.2"
+const productVersion = "0.3.0"
 
 func productArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(c *cobra.Command, args []string) error {
@@ -89,11 +89,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 			}
 			items = append(items, item)
 		}
-		var current *string
-		if st.Current != "" {
-			current = &st.Current
-		}
-		return productOutput(cmd, productInventory{Current: current, Profiles: items, Language: st.Language, CredentialStore: st.Backend})
+		return productOutput(cmd, productInventory{Current: productCurrent(st.Current), Profiles: items, Language: st.Language, CredentialStore: st.Backend})
 	}
 	show := func(cmd *cobra.Command, _ []string) error {
 		item, err := resolve()
@@ -128,7 +124,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 		if err := store.use(args[0]); err != nil {
 			return err
 		}
-		return productOutput(cmd, map[string]string{"current": args[0]})
+		return productOutput(cmd, map[string]*string{"current": productCurrent(args[0])})
 	}
 	for _, g := range []*cobra.Command{profiles, config} {
 		g.AddCommand(productCmd("use NAME", "Select the default profile", 1, use))
@@ -332,7 +328,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 		}
 		if cmd == version {
 			clientOnly, _ := cmd.Flags().GetBool("client")
-			if clientOnly || !upstreamVersionRequested(cmd) {
+			if clientOnly || !upstreamVersionRequested(cmd.Flags()) {
 				return nil
 			}
 		}

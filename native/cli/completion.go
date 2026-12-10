@@ -47,7 +47,7 @@ func productConfigSet(store *productStore) *cobra.Command {
 			if err := store.use(a[1]); err != nil {
 				return err
 			}
-			return productOutput(c, map[string]string{"current": a[1]})
+			return productOutput(c, map[string]*string{"current": productCurrent(a[1])})
 		case "language":
 			if migrate || plain || a[1] != "zh" && a[1] != "en" {
 				return productUsage("choose language en or zh")

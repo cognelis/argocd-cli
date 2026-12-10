@@ -37,6 +37,13 @@ type productInventory struct {
 	Profiles        []productInfo `json:"profiles"`
 }
 
+func productCurrent(name string) *string {
+	if name == "" {
+		return nil
+	}
+	return &name
+}
+
 func productFormat(flags *pflag.FlagSet, output io.Writer) string {
 	raw, _ := flags.GetBool("raw")
 	format, _ := flags.GetString("output")
@@ -79,7 +86,11 @@ func productOutput(cmd *cobra.Command, data any) error {
 				return err
 			}
 			for _, key := range slices.Sorted(maps.Keys(fields)) {
-				fmt.Fprintf(w, "%s\t%s\n", productFieldLabel(key), productCell(fmt.Sprint(fields[key])))
+				value := ""
+				if fields[key] != nil {
+					value = fmt.Sprint(fields[key])
+				}
+				fmt.Fprintf(w, "%s\t%s\n", productFieldLabel(key), productCell(value))
 			}
 		}
 		if err := w.Flush(); err != nil {
@@ -229,7 +240,30 @@ func (e productExitStatus) Error() string { return fmt.Sprintf("command exited w
 
 func productErrorCommand(cmd *cobra.Command) bool {
 	return cmd == cmd.Root() || cmd.Name() == "help" || cmd.Annotations["product"] == "true" ||
-		(cmd.Name() == "version" && !upstreamVersionRequested(cmd))
+		cmd.Name() == "version"
+}
+
+// Recover the requested output and version mode even when Cobra stopped at an invalid option.
+func productErrorFlags(cmd *cobra.Command, args []string) *pflag.FlagSet {
+	options := pflag.NewFlagSet("error output", pflag.ContinueOnError)
+	productFormatFlags(options, "")
+	if cmd.Name() == "version" {
+		options.Bool("upstream", false, "")
+		options.Bool("client", false, "")
+	}
+	parser := pflag.NewFlagSet("command arguments", pflag.ContinueOnError)
+	parser.SetOutput(io.Discard)
+	parser.ParseErrorsAllowlist.UnknownFlags = true
+	parser.AddFlagSet(cmd.Flags())
+	parser.AddFlagSet(options)
+	// ParseAll observes values using each real flag's arity without modifying the command.
+	_ = parser.ParseAll(args, func(f *pflag.Flag, value string) error {
+		if options.Lookup(f.Name) != nil {
+			_ = options.Set(f.Name, value)
+		}
+		return nil
+	})
+	return options
 }
 
 func ProductCommandError(cmd *cobra.Command, err error, args ...string) int {
@@ -257,14 +291,11 @@ func ProductCommandError(cmd *cobra.Command, err error, args ...string) int {
 		exit = 2
 	}
 	flags := cmd.Flags()
-	if exit == 2 && len(args) > 0 {
-		// Cobra can stop at an invalid option before it reaches the requested error format.
-		formatFlags := pflag.NewFlagSet("error format", pflag.ContinueOnError)
-		formatFlags.ParseErrorsAllowlist.UnknownFlags = true
-		productFormatFlags(formatFlags, "")
-		if formatFlags.Parse(args) == nil {
-			flags = formatFlags
-		}
+	if len(args) > 0 && (exit == 2 || cmd.Name() == "version") {
+		flags = productErrorFlags(cmd, args)
+	}
+	if cmd.Name() == "version" && upstreamVersionRequested(flags) {
+		return 0
 	}
 	if productFormat(flags, cmd.OutOrStdout()) == "text" {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)

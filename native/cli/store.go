@@ -33,6 +33,23 @@ type productSelection struct {
 }
 
 func (s productStore) state() (productSelection, error) {
+	st, err := s.readState()
+	if err != nil {
+		return st, err
+	}
+	if st.Backend != "file" && st.Backend != "keychain" {
+		return st, productConfigError{errors.New("invalid credential store")}
+	}
+	if st.Language != "en" && st.Language != "zh" {
+		return st, productConfigError{errors.New("invalid completion language")}
+	}
+	if _, ok := st.Profiles[st.Current]; st.Current != "" && !ok {
+		return st, productConfigError{fmt.Errorf("unknown default profile %q", st.Current)}
+	}
+	return st, nil
+}
+
+func (s productStore) readState() (productSelection, error) {
 	var st productSelection
 	b, err := os.ReadFile(s.Path)
 	if err == nil {
@@ -70,6 +87,11 @@ func (s productStore) state() (productSelection, error) {
 			st.Profiles[name] = productRef{name, "file", "config"}
 		}
 	}
+	for name, ref := range st.Profiles {
+		if name != ref.Name || !productProfileName.MatchString(name) {
+			return st, productConfigError{errors.New("invalid saved profile name")}
+		}
+	}
 	return st, nil
 }
 func (s productStore) current() (string, error) { st, err := s.state(); return st.Current, err }
@@ -97,7 +119,8 @@ func (s productStore) locked(f func(*productSelection) error) error {
 		return err
 	}
 	defer lock.Unlock()
-	st, err := s.state()
+	// A settings command can repair a stale selection or an invalid default backend.
+	st, err := s.readState()
 	if err != nil {
 		return err
 	}
@@ -119,7 +142,7 @@ func (s productStore) location(r productRef) (string, error) {
 	}
 	if r.ID != "config" {
 		if _, err := uuid.Parse(r.ID); err != nil {
-			return "", errors.New("invalid credential reference")
+			return "", productConfigError{errors.New("invalid credential reference")}
 		}
 	}
 	switch r.Backend {
@@ -132,7 +155,7 @@ func (s productStore) location(r productRef) (string, error) {
 		}
 		return fmt.Sprintf("%x/%s", sha256.Sum256([]byte(abs)), r.ID), nil
 	}
-	return "", errors.New("invalid credential store")
+	return "", productConfigError{errors.New("invalid credential store")}
 }
 
 const productService = "argocd-cli"
@@ -241,7 +264,7 @@ func (s productStore) migrate(backend string, migrate bool) (int, error) {
 				}
 				b, err := s.load(old)
 				if err != nil {
-					return errors.Join(err, s.discard(staged))
+					return errors.Join(productConfigError{err}, s.discard(staged))
 				}
 				next, err := s.stage(name, backend, b)
 				if err != nil {

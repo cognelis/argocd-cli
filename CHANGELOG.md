@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-10
 
-- Read the piped package version from `data.version` and the unset default profile as `data.current: null`. Usage and profile configuration errors exit with 2 and 3 respectively.
+- Read the piped package version from `data.version` and the unset default profile as `data.current: null`. Clearing the default with `profile use ''` also returns `null`. Usage and profile configuration errors exit with 2 and 3 respectively. Invalid credential stores and stale default profiles are reported by configuration checks and can be corrected with `config set`.
+- Preserve upstream `version` error output when `--client` or `--upstream` follows an invalid flag. Flag-like filenames and profile names retain their meaning when formatting errors.
 - Read `skills status` and `skills install` results from the `data` array by `agent`. Each row reports file differences and installed and bundled versions. Install receipts distinguish `installed`, `updated` and `unchanged`.
 - Doctor checks the latest package release. Use `--no-update-check` for offline diagnostics.
 

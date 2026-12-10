@@ -75,8 +75,14 @@ with tempfile.TemporaryDirectory() as tmp:
         error(2, "usage", *args)
     bad_format = run("version", "--unknown", "--output", "table", check=False)
     assert bad_format.returncode == 2 and not bad_format.stdout and bad_format.stderr.startswith("Error: ")
+    quoted_value = run("version", "--out-file", "--json", "extra", "-o", "text", check=False)
+    assert quoted_value.returncode == 2 and not quoted_value.stdout and quoted_value.stderr.startswith("Error: ")
+    error(2, "usage", "version", "--unknown", "-o", "--client")
+    error(2, "usage", "version", "--unknown", "--", "--upstream")
     # The upstream version and other native commands keep their own exit status and stderr.
-    for args in (("version", "--client", "--unknown"), ("app", "list", "--unknown")):
+    for args in (("version", "--client", "--unknown"), ("version", "--unknown", "--client"),
+                 ("version", "--unknown", "--client=false"), ("version", "--unknown", "--upstream"),
+                 ("app", "list", "--unknown")):
         result = run(*args, check=False)
         assert result.returncode == 1 and not result.stdout and result.stderr.startswith("unknown flag:")
     assert set(json.loads(run("version", "-o", "wide", "-o", "json", "--client").stdout)) == {"client"}
@@ -100,6 +106,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert data("config","path")["path"].endswith("config.json")
     assert len(data("profile")["profiles"]) == 2
     assert data("profile","show","prod")["server"] == "prod.invalid"
+    for command in (("profile", "use"), ("config", "use"), ("config", "set", "default-profile")):
+        assert data(*command, "test")["current"] == "test"
+        assert data(*command, "")["current"] is None
+        assert data("profile", "list")["current"] is None
+    assert run("profile", "use", "", "-o", "text").stdout.split() == ["Current", "-"]
     run("config","set","default-profile","test")
     run("profile","use","prod")
     assert data("--profile","test","auth","status")["server"] == "test.invalid"
@@ -137,6 +148,19 @@ with tempfile.TemporaryDirectory() as tmp:
     bad.write_text("{")
     assert data("--config-file",str(bad),"profile","remove","prod","--dry-run")["executed"] is False
     assert data("profile","list")["current"] == "prod"
+
+    invalid = home/"invalid-registry.json"
+    alternate = ("--config-file", str(invalid))
+    invalid.write_text(json.dumps({"current": "gone", "credentialStore": "bogus", "profiles": {}}))
+    error(3, "config", *alternate, "config", "show")
+    error(3, "config", *alternate, "profile", "add", "x", "--url", "https://x.invalid")
+    run(*alternate, "config", "set", "credential-store", "file", "--allow-plaintext")
+    error(3, "config", *alternate, "profile", "list")
+    run(*alternate, "profile", "use", "")
+    assert data(*alternate, "config", "show")["current"] is None
+    invalid.write_text(json.dumps({"profiles": {"x": {"name": "x", "backend": "bogus", "id": "config"}}}))
+    error(3, "config", *alternate, "profile", "list")
+    error(3, "config", *alternate, "config", "set", "credential-store", "file", "--allow-plaintext", "--migrate")
 
     guide = ROOT/"skills/argocd-cli"
     assert run("skills","show").stdout == (guide/"SKILL.md").read_text()
