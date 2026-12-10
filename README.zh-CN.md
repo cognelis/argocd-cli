@@ -99,6 +99,8 @@ fpath=(~/.zsh/completions $fpath)
 
 ## Agent Skill
 
+安装 CLI 后，可以让 Agent 执行 `argocd-cli skills install --target codex`（Claude Code 用 `--target claude`）。之后直接说「用 test profile 查这个应用为什么 OutOfSync」即可。需要本地重算时，告诉 Agent 用哪个 Kubernetes context 和命名空间生成报告，Agent 按 Skill 选择并准备对应的完整包。[Kubernetes 访问与本地重算指南](skills/argocd-cli/references/kubernetes.md)
+
 `skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 显示版本、目标目录和相对文件差异。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
 
 应用运维指南覆盖线上版本核对、跨环境发布、回滚目标选择，以及从异常资源定位到 Pod 和容器日志。[发布与回滚](skills/argocd-cli/references/releases.md) · [应用排障](skills/argocd-cli/references/triage.md)

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Guide agents through selecting and installing the full edition for Kubernetes-only access and local reconciliation reports while keeping the default npm client available.
+
 ## 0.2.0 — 2026-12-10
 
 - Ship all 169 official command paths using the native command tree. The default npm installation connects to deployed APIs. The optional full archive also runs the Kubernetes-only local server and controller.

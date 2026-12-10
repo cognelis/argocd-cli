@@ -99,6 +99,8 @@ For the current zsh session only, run `autoload -Uz compinit && compinit`, then 
 
 ## Agent Skill
 
+After installing the CLI, ask your agent to run `argocd-cli skills install --target codex` (or `--target claude`). For example, ask it to inspect drift using a named profile, or to recalculate a reconciliation report using a named Kubernetes context and namespace. The Skill guides the agent through selecting and setting up the matching full edition when needed. [Kubernetes access and local comparison](skills/argocd-cli/references/kubernetes.md)
+
 `skills show` prints the English guide. `skills install --target codex|claude|both` installs the guide and its references. `skills status` reports directories, version and relative file differences. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).
 
 For application operations, the Skill covers verifying the deployed revision, promoting a release across environments, selecting a rollback target and tracing an unhealthy workload. [Release and rollback](skills/argocd-cli/references/releases.md) · [Application triage](skills/argocd-cli/references/triage.md)
