@@ -30,11 +30,11 @@ argocd-cli version
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
-npm install --global ./argocd-cli-0.2.0-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.2.1-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.2.0-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
+Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.2.1-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
@@ -99,7 +99,7 @@ For the current zsh session only, run `autoload -Uz compinit && compinit`, then 
 
 ## Agent Skill
 
-After installing the CLI, ask your agent to run `argocd-cli skills install --target codex` (or `--target claude`). Ask for “Argo help” to see two examples. “Check payments in test” starts a read-only investigation. Follow up with “Recalculate it” for a fresh comparison of the same application. Source builds support `--application NAME` for single-application reports, including applications without labels. The agent handles full-edition setup and asks for the Kubernetes context or namespace if the target is unclear. [Kubernetes access and local comparison](skills/argocd-cli/references/kubernetes.md)
+After installing the CLI, ask your agent to run `argocd-cli skills install --target codex` (or `--target claude`). Ask for “Argo help” to see two examples. “Check payments in test” starts a read-only investigation. Follow up with “Recalculate it” for a fresh comparison of the same application. Version 0.2.1 supports `--application NAME` for single-application reports, including applications without labels. The agent handles full-edition setup and asks for the Kubernetes context or namespace if the target is unclear. [Kubernetes access and local comparison](skills/argocd-cli/references/kubernetes.md)
 
 `skills show` prints the English guide. `skills install --target codex|claude|both` installs the guide and its references. `skills status` reports directories, version and relative file differences. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).
 

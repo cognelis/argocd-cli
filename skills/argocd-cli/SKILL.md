@@ -5,7 +5,10 @@ description: Use for Argo CD help, application triage, local reconciliation repo
 
 # Operate Argo CD
 
-When someone asks for quick Argo help, translate “Check payments in test” and “Recalculate it” into their language. The first starts a read-only check of the Application. The second requests a fresh local comparison for the same Application and environment. Reuse the target from the conversation and resolve its Kubernetes context and namespace as described in the [comparison guide](references/kubernetes.md). If the mapping is unclear, ask only for the missing target. A help request alone calls for examples.
+For “Argo help” (「Argo 帮助」), give two examples in the user's language. A help request alone needs no cluster access.
+
+- “Check payments in test” (「查一下 test 的 payments」) reads the Application. Report its namespace/name, sync, health, compared revision and any active condition. If an operation failed, include its revision and time.
+- “Recalculate it” (「重算一下」) reuses the last identified profile and Application. Carry its namespace, name and UID into the [local comparison](references/kubernetes.md). If the conversation identified several Applications, resolve which one the user means first.
 
 Match the requested environment to `argocd-cli profile list` and pass its `--profile` on remote commands. If the qualified Application is known, go directly to `app get`. Otherwise list Applications and match their project and `spec.destination` to the service's cluster and namespace. Add `--project` or `--cluster` when known. Ask for the target if several still fit. Reserve `profile use` for a requested default change.
 

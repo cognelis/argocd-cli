@@ -30,11 +30,11 @@ argocd-cli version
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.2.0-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.2.1-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.2.0-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
+只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.2.1-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
@@ -99,7 +99,7 @@ fpath=(~/.zsh/completions $fpath)
 
 ## Agent Skill
 
-安装 CLI 后，可以让 Agent 执行 `argocd-cli skills install --target codex`（Claude Code 用 `--target claude`）。对 Agent 说「Argo 帮助」可查看两个例子。说「查一下 test 的 payments」开始只读排查，接着说「重算一下」会对同一应用生成新的比较报告。源码构建版支持用 `--application NAME` 生成单应用报告，没有标签的应用也可以精确重算。Agent 会处理完整版安装，无法确定目标时再询问 Kubernetes context 或命名空间。[Kubernetes 访问与本地重算指南](skills/argocd-cli/references/kubernetes.md)
+安装 CLI 后，可以让 Agent 执行 `argocd-cli skills install --target codex`（Claude Code 用 `--target claude`）。对 Agent 说「Argo 帮助」可查看两个例子。说「查一下 test 的 payments」开始只读排查，接着说「重算一下」会对同一应用生成新的比较报告。从 0.2.1 起支持用 `--application NAME` 生成单应用报告，没有标签的应用也可以精确重算。Agent 会处理完整版安装，无法确定目标时再询问 Kubernetes context 或命名空间。[Kubernetes 访问与本地重算指南](skills/argocd-cli/references/kubernetes.md)
 
 `skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 显示版本、目标目录和相对文件差异。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
 

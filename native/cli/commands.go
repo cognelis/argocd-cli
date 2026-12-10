@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const productVersion = "0.2.0"
+const productVersion = "0.2.1"
 
 func productCmd(use, short string, count int, run func(*cobra.Command, []string) error) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, Args: func(c *cobra.Command, a []string) error {

@@ -34,7 +34,9 @@ func engineOptions(c *cobra.Command, config clientcmd.ClientConfig) (engine.Opti
 	if err != nil {
 		return opts, err
 	}
-	opts.RepoName = componentName(c, "repo-server-name", "argocd-repo-server")
+	if c.Flags().Changed("repo-server-name") || os.Getenv("ARGOCD_REPO_SERVER_NAME") != "" {
+		opts.RepoName, _ = c.Flags().GetString("repo-server-name")
+	}
 	opts.RedisName = componentName(c, "redis-name", "argocd-redis")
 	opts.RedisProxy = componentName(c, "redis-haproxy-name", "argocd-redis-ha-haproxy")
 	opts.RedisCompression = componentName(c, "redis-compress", "gzip")

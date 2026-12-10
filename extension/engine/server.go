@@ -25,6 +25,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -46,18 +47,35 @@ func (r repoConnection) NewRepoServerClient() (utilio.Closer, repo.RepoServerSer
 	return c.NewRepoServerClient()
 }
 
+func repoPodSelector(ctx context.Context, o engine.Options, k kubernetes.Interface) (string, error) {
+	if o.RepoName != "" {
+		return common.LabelKeyAppName + "=" + o.RepoName, nil
+	}
+	svcs, err := k.CoreV1().Services(o.Namespace).List(ctx, meta.ListOptions{LabelSelector: common.LabelKeyComponentRepoServer + "=" + common.LabelValueComponentRepoServer})
+	if err != nil {
+		return "", err
+	}
+	switch len(svcs.Items) {
+	case 0:
+		return common.LabelKeyAppName + "=argocd-repo-server", nil
+	case 1:
+		if len(svcs.Items[0].Spec.Selector) == 0 {
+			return "", errors.New("repo-server Service has no pod selector; specify --repo-server-name")
+		}
+		return labels.SelectorFromSet(svcs.Items[0].Spec.Selector).String(), nil
+	default:
+		return "", errors.New("multiple repo-server Services found; specify --repo-server-name")
+	}
+}
+
 func localRepo(ctx context.Context, o engine.Options, k kubernetes.Interface, address string) repo.Clientset {
 	return repoConnection{sync.OnceValues(func() (repo.Clientset, error) {
 		if address == "" {
-			name := o.RepoName
-			svcs, err := k.CoreV1().Services(o.Namespace).List(ctx, meta.ListOptions{LabelSelector: common.LabelKeyComponentRepoServer + "=" + common.LabelValueComponentRepoServer})
+			selector, err := repoPodSelector(ctx, o, k)
 			if err != nil {
 				return nil, err
 			}
-			if len(svcs.Items) > 0 && svcs.Items[0].Labels[common.LabelKeyAppName] != "" {
-				name = svcs.Items[0].Labels[common.LabelKeyAppName]
-			}
-			port, stop, err := o.Forward(ctx, 8081, common.LabelKeyAppName+"="+name)
+			port, stop, err := o.Forward(ctx, 8081, selector)
 			if err != nil {
 				return nil, err
 			}

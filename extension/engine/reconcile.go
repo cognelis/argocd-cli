@@ -158,6 +158,7 @@ func reconcileApplications(
 	var items []appReconcileResult
 	var previous *v1alpha1.Cluster
 	for _, app := range appsList.Items {
+		app.Spec.Project = app.Spec.GetProject()
 		destCluster, err := argo.GetDestinationCluster(ctx, app.Spec.Destination, argoDB)
 		if err != nil {
 			return nil, fmt.Errorf("error getting destination cluster: %w", err)
@@ -181,7 +182,8 @@ func reconcileApplications(
 			revisions[i] = sources[i].TargetRevision
 		}
 
-		res, err := appStateManager.CompareAppState(&app, proj, revisions, sources, false, false, nil, app.Spec.HasMultipleSources())
+		// A one-shot refresh needs the current revision and the first repo error; there is no controller retry.
+		res, err := appStateManager.CompareAppState(&app, proj, revisions, sources, false, true, nil, app.Spec.HasMultipleSources())
 		if err != nil {
 			return nil, fmt.Errorf("error comparing app states: %w", err)
 		}

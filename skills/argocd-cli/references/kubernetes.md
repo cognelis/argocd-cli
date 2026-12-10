@@ -4,7 +4,7 @@ Use the configured Argo CD profile for deployment status, health and ordinary di
 
 ## Select the full edition
 
-Use the user's existing full installation if available. If `command -v argocd-cli-core` locates a local full build, set `full` to that path and proceed to the requested operation. To install the full edition, follow the steps below. The public npm default and the full native package both provide an executable named `argocd-cli`. A separate npm prefix lets the user keep both.
+Get the desired version from `argocd-cli --version`. Look for `argocd-cli-core` on PATH, then for the separately installed full binary below. Reuse a matching version. For single-application reports its command help must also list `--application`.
 
 ```sh
 version=$(argocd-cli --version)
@@ -13,7 +13,7 @@ prefix="${XDG_DATA_HOME:-$HOME/.local/share}/argocd-cli/core/$version/$platform"
 full="$prefix/bin/argocd-cli"
 ```
 
-If `"$full" --version` already returns the requested version, reuse it. Otherwise select `argocd-cli-core-${version}-${platform}.tgz` from the [matching GitHub Release](https://github.com/cognelis/argocd-cli/releases). Releases support Darwin and Linux on arm64 and x64. Download the archive and `SHA256SUMS` from that tag into a temporary directory. Verify the SHA-256 entry for the exact filename, then set `archive` to the verified file's absolute path and install it:
+For a missing full edition on Darwin or Linux (arm64 or x64), fetch `argocd-cli-core-${version}-${platform}.tgz` and `SHA256SUMS` from the [matching GitHub Release](https://github.com/cognelis/argocd-cli/releases). Verify the archive against the checksum entry for that exact filename. Install the verified archive at its absolute path into the separate prefix.
 
 ```sh
 npm install --global --prefix "$prefix" --offline --ignore-scripts "$archive"
@@ -22,8 +22,20 @@ npm install --global --prefix "$prefix" --offline --ignore-scripts "$archive"
 
 ## Run the requested operation
 
-Resolve the Kubernetes context (`ctx`) and Argo CD installation namespace (`ns`) from the request and kubeconfig. Profile names and Kubernetes context names are independent. Ask for the target only if it is ambiguous. Use an existing authenticated context and let the user handle any required identity-provider or device approval.
+For Kubernetes-only access (`--core`), use a context whose configured namespace is the Argo CD installation namespace. For example, `"$full" --core --kube-context "$ctx" app list -o json` lists Applications visible to that identity.
 
-- For Kubernetes-only access, select a context whose configured namespace is the Argo CD installation namespace. For example, `"$full" --core --kube-context "$ctx" app list -o json` lists the Applications visible to that Kubernetes identity.
-- For a fresh comparison, take `app_name` from the Application’s `metadata.name`. Check the selected binary’s command help for `--application`. Choose a new report path and run `"$full" admin app get-reconcile-results "$report" --application "$app_name" --context "$ctx" --namespace "$ns" --refresh`. Verify the report contains exactly that Application. Summarize its sync status, health and any comparison errors. This operation compares desired and live state without deploying resources.
-- Older binaries, including 0.2.0, support label selection only. For a single-application request on these versions, use a scoped build or report that an upgrade is needed. Reserve namespace-wide reports for an explicit request.
+For a single-application recalculation:
+
+1. Resolve the Kubernetes context from the user's mapping. An Argo CD profile name, a kubeconfig context name and an application's destination cluster can all differ. Use the installation namespace containing the Application and Argo CD settings. If the Application CR lives outside the installation namespace, this local comparison cannot target it. Explain the limitation and provide the stored status from the profile.
+2. When following a profile-based check, compare its `metadata.uid` with `kubectl --context "$ctx" -n "$ns" get applications.argoproj.io "$app_name" -o jsonpath='{.metadata.uid}'`. Stop on a mismatch or permission denial. If a confirmed context requires a local tunnel, reuse the configured connection and close any tunnel opened for the check.
+3. Use a fresh private report directory. On 0.2.0 or earlier request an upgrade for a single-application comparison. Reserve namespace-wide comparisons for explicit requests.
+
+```sh
+report="$(mktemp -d)/recomputed.json"
+"$full" admin app get-reconcile-results "$report" --application "$app_name" \
+  --context "$ctx" --namespace "$ns" --o json --refresh
+```
+
+Read the report only when the command succeeds. Require exactly one row matching `app_name`. Report sync, health, revision (or ordered revisions for multiple sources) and comparison conditions alongside the previous observation. `OutOfSync` reports drift. `Unknown` or `ComparisonError` leaves drift undetermined even when the command exits successfully.
+
+If several repo-server Services exist, identify the intended pod label before retrying with `--repo-server-name`. If a port-forward emits `broken pipe`, check the exit status and report before retrying. A failed connection leaves the last stored status as the available observation. A fresh comparison does not deploy resources.

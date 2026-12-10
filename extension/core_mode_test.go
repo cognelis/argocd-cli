@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -82,7 +84,7 @@ func TestProductCoreRuntime(t *testing.T) {
 	sv := apps.ArgoprojV1alpha1()
 	_, err = sv.AppProjects(ns).Create(ctx, &argo.AppProject{ObjectMeta: meta.ObjectMeta{Name: "default", Namespace: ns}, Spec: argo.AppProjectSpec{SourceRepos: []string{"*"}, Destinations: []argo.ApplicationDestination{{Namespace: "*", Server: "*"}}}}, meta.CreateOptions{})
 	require.NoError(t, err)
-	app, err := sv.Applications(ns).Create(ctx, &argo.Application{ObjectMeta: meta.ObjectMeta{Name: "example", Namespace: ns, Labels: map[string]string{"fixture": "local"}}, Spec: argo.ApplicationSpec{Project: "default", Source: &argo.ApplicationSource{RepoURL: "https://repo.invalid/example", Path: "deploy", TargetRevision: productTestRevision}, Destination: argo.ApplicationDestination{Server: "https://kubernetes.default.svc", Namespace: ns}}, Status: argo.ApplicationStatus{Sync: argo.SyncStatus{Status: "Synced"}}}, meta.CreateOptions{})
+	app, err := sv.Applications(ns).Create(ctx, &argo.Application{ObjectMeta: meta.ObjectMeta{Name: "example", Namespace: ns, Labels: map[string]string{"fixture": "local"}}, Spec: argo.ApplicationSpec{Source: &argo.ApplicationSource{RepoURL: "https://repo.invalid/example", Path: "deploy", TargetRevision: productTestRevision}, Destination: argo.ApplicationDestination{Server: "https://kubernetes.default.svc", Namespace: ns}}, Status: argo.ApplicationStatus{Sync: argo.SyncStatus{Status: "Synced"}}}, meta.CreateOptions{})
 	require.NoError(t, err)
 	dir := t.TempDir()
 	_, err = sv.Applications(ns).Create(ctx, &argo.Application{
@@ -179,11 +181,31 @@ func TestProductCoreRuntime(t *testing.T) {
 	require.Positive(t, service.calls.Load())
 	require.Equal(t, "OutOfSync", result["sync"].(map[string]any)["status"], "%+v", result)
 	require.Contains(t, run(append(refreshArgs, "--loglevel", "info")...), "Comparing app state")
+	// The Service's metadata labels and its pod selector can differ.
+	serviceSpec := v1.ServiceSpec{Selector: map[string]string{"app.kubernetes.io/name": "argocd-repo-server"}, Ports: []v1.ServicePort{{Port: 8081}}}
+	serviceLabels := map[string]string{"app.kubernetes.io/component": "repo-server", "app.kubernetes.io/name": "service-only"}
+	addRepoService := func(name string) {
+		t.Helper()
+		_, err := k.CoreV1().Services(ns).Create(ctx, &v1.Service{ObjectMeta: meta.ObjectMeta{Name: name, Labels: serviceLabels}, Spec: serviceSpec}, meta.CreateOptions{})
+		require.NoError(t, err)
+	}
+	addRepoService("repo")
+	auto := append(base, "--refresh")
+	run(auto...)
+	require.Equal(t, "OutOfSync", read()["sync"].(map[string]any)["status"])
+	addRepoService("other-repo")
+	run(auto...)
+	ambiguous := read()
+	require.Equal(t, "Unknown", ambiguous["sync"].(map[string]any)["status"])
+	require.Contains(t, fmt.Sprint(ambiguous["conditions"]), "multiple repo-server Services")
+	run(append(auto, "--repo-server-name", "argocd-repo-server")...)
+	require.Equal(t, "OutOfSync", read()["sync"].(map[string]any)["status"])
+	require.NoError(t, k.CoreV1().Services(ns).Delete(ctx, "other-repo", meta.DeleteOptions{}))
 	after, err := sv.Applications(ns).Get(ctx, app.Name, meta.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, app.ResourceVersion, after.ResourceVersion)
 	_, err = k.CoreV1().ConfigMaps(ns).Get(ctx, "desired", meta.GetOptions{})
-	require.Error(t, err)
+	require.True(t, apierrors.IsNotFound(err))
 
 	dctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()

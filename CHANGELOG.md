@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 — 2026-12-10
 
 - Select a single Application by Kubernetes name with `admin app get-reconcile-results --application NAME` for stored reports and fresh comparisons. Successful local comparisons are quiet by default. Pass an explicit `--loglevel` to inspect controller logs.
 
-- Guide agents through selecting and installing the full edition for Kubernetes-only access and local reconciliation reports while keeping the default npm client available.
+- Use the default Argo CD project when an Application leaves its project empty. Respect the selected repo-server and use the Service pod selector for discovery.
+- Refresh the source revision and report the first repository error in single-run comparisons.
+- Guide agents through confirming the Application UID, interpreting comparison errors, and selecting and installing the full edition for Kubernetes-only access and local reconciliation reports while keeping the default npm client available.
 
 ## 0.2.0 — 2026-12-10
 
