@@ -37,10 +37,10 @@ func (s productStore) state() (productSelection, error) {
 	b, err := os.ReadFile(s.Path)
 	if err == nil {
 		if err = json.Unmarshal(b, &st); err != nil {
-			return st, errors.New("invalid profile registry")
+			return st, productConfigError{errors.New("invalid profile registry")}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return st, err
+		return st, productConfigError{err}
 	}
 	if st.Backend == "" {
 		st.Backend = "keychain"
@@ -52,7 +52,7 @@ func (s productStore) state() (productSelection, error) {
 		st.Profiles = map[string]productRef{}
 		dirs, err := os.ReadDir(s.dir())
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return st, err
+			return st, productConfigError{err}
 		}
 		for _, d := range dirs {
 			if !d.IsDir() || strings.HasPrefix(d.Name(), ".") {
@@ -60,12 +60,12 @@ func (s productStore) state() (productSelection, error) {
 			}
 			b, err := os.ReadFile(filepath.Join(s.dir(), d.Name(), "name"))
 			if err != nil {
-				return st, err
+				return st, productConfigError{err}
 			}
 			name := string(b)
 			path, err := s.profile(name)
 			if err != nil || filepath.Base(filepath.Dir(path)) != d.Name() {
-				return st, errors.New("invalid saved profile directory")
+				return st, productConfigError{errors.New("invalid saved profile directory")}
 			}
 			st.Profiles[name] = productRef{name, "file", "config"}
 		}
@@ -106,7 +106,7 @@ func (s productStore) locked(f func(*productSelection) error) error {
 func (s productStore) use(name string) error {
 	return s.locked(func(st *productSelection) error {
 		if _, ok := st.Profiles[name]; name != "" && !ok {
-			return fmt.Errorf("unknown profile %q", name)
+			return productConfigError{fmt.Errorf("unknown profile %q", name)}
 		}
 		st.Current = name
 		return s.save(st)
@@ -264,11 +264,14 @@ func (s productStore) read(name string) (productRef, []byte, error) {
 		var ok bool
 		r, ok = st.Profiles[name]
 		if !ok || r.Name != name {
-			return fmt.Errorf("unknown profile %q", name)
+			return productConfigError{fmt.Errorf("unknown profile %q", name)}
 		}
 		var err error
 		data, err = s.load(r)
-		return err
+		if err != nil {
+			return productConfigError{err}
+		}
+		return nil
 	})
 	return r, data, err
 }
@@ -284,7 +287,7 @@ func (s productStore) put(name string, cfg any, previous *productRef, activate b
 		old, ok := st.Profiles[name]
 		backend := st.Backend
 		if previous == nil && ok {
-			return fmt.Errorf("profile %q already exists", name)
+			return productUsage(fmt.Sprintf("profile %q already exists", name))
 		}
 		if previous != nil {
 			if !ok || old != *previous {
@@ -314,7 +317,7 @@ func (s productStore) remove(name string) error {
 	return s.locked(func(st *productSelection) error {
 		r, ok := st.Profiles[name]
 		if !ok {
-			return fmt.Errorf("unknown profile %q", name)
+			return productConfigError{fmt.Errorf("unknown profile %q", name)}
 		}
 		delete(st.Profiles, name)
 		if st.Current == name {

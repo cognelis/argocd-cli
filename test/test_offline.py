@@ -76,3 +76,4 @@ class OfflineTests(unittest.TestCase):
         versions = [json.loads(p.read_text())["version"] for p in manifests]
         self.assertEqual(versions,[versions[0]]*2)
         self.assertIn(f'const productVersion = "{versions[0]}"',(ROOT/"native/cli/commands.go").read_text())
+        self.assertIn(f'  version: "{versions[0]}"', (ROOT/"skills/argocd-cli/SKILL.md").read_text().split("---", 2)[1])

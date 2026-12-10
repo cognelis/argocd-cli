@@ -62,3 +62,4 @@ target	both	Codex and Claude Code	Codex 和 Claude Code
 target	none	Skip Skill installation	跳过 Skill 安装
 flags	--skill-target	Choose Skill installation target	选择 Skill 安装目标
 flags	--language	Choose completion language	选择补全语言
+flags	--no-update-check	Skip the CLI release check	跳过 CLI 版本更新检查

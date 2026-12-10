@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func upstreamVersionRequested(cmd *cobra.Command) bool {
@@ -16,14 +17,24 @@ func upstreamVersionRequested(cmd *cobra.Command) bool {
 }
 
 func NewProductVersion() *cobra.Command {
-	cmd := &cobra.Command{Use: "version", Short: "Print the argocd-cli package version", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "version", Short: "Print the argocd-cli package version", Args: productArgs(cobra.NoArgs),
 		Example:     "  argocd-cli version\n  argocd-cli version -o json\n  argocd-cli version --client\n  argocd-cli --profile test version --upstream",
 		Annotations: map[string]string{"native-action": "true"}}
 	f := cmd.Flags()
 	f.Bool("upstream", false, "Show the upstream Argo CD client and server versions")
 	f.Bool("client", false, "Show only the upstream Argo CD client version")
 	f.Bool("short", false, "Print just the version number")
-	f.StringP("output", "o", "wide", "Output format (wide, short, json or yaml)")
+	productFormatFlags(f, "Output format (auto, text, table, raw, wide, short, json or yaml)")
+	f.String("out-file", "", "Atomically write the package version to a file")
+	// Upstream accepts repeated flags. The mode is known only after all flags are parsed.
+	var duplicate bool
+	f.VisitAll(func(f *pflag.Flag) { f.Value = &productOnce{Value: f.Value, deferredDuplicate: &duplicate} })
+	cmd.PreRunE = func(c *cobra.Command, _ []string) error {
+		if duplicate && !upstreamVersionRequested(c) {
+			return productUsage("option specified multiple times")
+		}
+		return nil
+	}
 	return cmd
 }
 
@@ -31,23 +42,44 @@ func configureVersion(cmd *cobra.Command, resolve endpointResolver) {
 	cmd.RunE = func(c *cobra.Command, _ []string) error {
 		format, _ := c.Flags().GetString("output")
 		short, _ := c.Flags().GetBool("short")
+		if c.Flags().Changed("out-file") {
+			path, _ := c.Flags().GetString("out-file")
+			if path == "" {
+				return productUsage("--out-file requires a path")
+			}
+		}
+		if !upstreamVersionRequested(c) {
+			switch format {
+			case "", "auto", "text", "table", "json", "raw", "short", "wide", "yaml":
+			default:
+				return productUsage("unknown output format: " + format)
+			}
+			jsonFlag, _ := c.Flags().GetBool("json")
+			raw, _ := c.Flags().GetBool("raw")
+			if !jsonFlag && !raw && format != "raw" && format != "json" {
+				switch {
+				case format == "yaml":
+					return productBytes(c, []byte("argocd-cli: "+productVersion+"\n"))
+				case short || format == "short":
+					return productBytes(c, []byte(productVersion+"\n"))
+				case format == "wide" || productFormat(c.Flags(), c.OutOrStdout()) == "text":
+					return productBytes(c, []byte("argocd-cli: "+productVersion+"\n"))
+				}
+			}
+			return productOutput(c, map[string]string{"version": productVersion})
+		}
+		if c.Flags().Changed("out-file") || c.Flags().Changed("raw") {
+			return productUsage("--raw and --out-file apply only to the package version")
+		}
+		if jsonFlag, _ := c.Flags().GetBool("json"); jsonFlag {
+			format = "json"
+		}
 		structured := format == "json" || format == "yaml"
 		if !structured && format != "" && format != "short" && format != "wide" {
 			return fmt.Errorf("unknown output format: %s", format)
 		}
 		short = short || format == "short"
 		w := c.OutOrStdout()
-		if !upstreamVersionRequested(c) {
-			if structured {
-				return writeNativeObject(c, map[string]string{"argocd-cli": productVersion}, format)
-			}
-			if short {
-				_, err := fmt.Fprintln(w, productVersion)
-				return err
-			}
-			_, err := fmt.Fprintln(w, "argocd-cli:", productVersion)
-			return err
-		}
 		client := productReferenceVersion()
 		data := map[string]any{"client": client}
 		if short {

@@ -517,7 +517,7 @@ func TestProductBinaryLogin(t *testing.T) {
 	expire()
 	before := logins.Load()
 	require.Contains(t, run(true, "", "--profile", "b", "auth", "status"), "expired")
-	run(true, "", "--profile", "b", "doctor")
+	run(true, "", "--profile", "b", "doctor", "--no-update-check")
 	require.Contains(t, run(true, "", "--profile", "a", "auth", "check"), "admin")
 	require.Equal(t, before, logins.Load())
 	t.Run("concurrent renewal", func(t *testing.T) {

@@ -69,7 +69,7 @@ func productCompletion(c *cobra.Command, store *productStore) {
 	c.Short = "Generate shell completions"
 	c.Long = "Generate shell completions for bash, zsh, fish, powershell or elvish."
 	c.Example = "  source <(argocd-cli completion zsh)"
-	c.Args = cobra.ExactArgs(1)
+	c.Args = productArgs(cobra.ExactArgs(1))
 	c.RunE = func(c *cobra.Command, a []string) error {
 		var buf bytes.Buffer
 		var err error
@@ -168,6 +168,14 @@ func productCompletions(root *cobra.Command, store *productStore) {
 	}
 	_ = root.RegisterFlagCompletionFunc("profile", names)
 	root.InitDefaultHelpCmd()
+	help, _, _ := root.Find([]string{"help"})
+	help.Args = func(_ *cobra.Command, args []string) error {
+		_, rest, err := root.Find(args)
+		if err != nil || len(rest) > 0 {
+			return productUsage("unknown help topic: " + strings.Join(args, " "))
+		}
+		return nil
+	}
 	var visit func(*cobra.Command)
 	visit = func(c *cobra.Command) {
 		c.InitDefaultHelpFlag()

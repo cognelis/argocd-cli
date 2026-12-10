@@ -27,6 +27,8 @@ argocd-cli version
 
 `version` reports the installed argocd-cli package offline. Use `--version` for the bare number, `version --client` for the pinned Argo CD client compatibility version, or `--profile NAME version --upstream` for the Argo CD client and server.
 
+In pipelines, read the package version from `data.version`. `profile list` and `config show` return `data.current: null` when no default is selected. Management commands exit with 2 for usage errors and 3 for missing profiles or invalid profile configuration. Use `doctor --no-update-check` to skip the GitHub release lookup. `skills status --json` returns an array by agent with installed and bundled versions and relative paths in `changedFiles`, `missingFiles` and `unreadableFiles`.
+
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh

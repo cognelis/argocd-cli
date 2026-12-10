@@ -13,3 +13,5 @@ New profiles use the system keychain by default. Linux requires a working Secret
 `auth status` reports local expiry and the credential backend. `auth check --timeout-seconds 10` verifies the identity with the server. `auth logout` removes locally held credentials. Request server-side revocation separately when needed. Use native `--config PATH` for an existing upstream Argo CD configuration. Selected profiles isolate server and token environment overrides.
 
 Use `profile list --out-file inventory.json` for atomic metadata export. `profile remove NAME --dry-run` previews removal offline. Native commands retain Argo CD output formats and dry-run semantics. Run `skills status` to inspect per-file differences and `skills install --target both` to restore managed files.
+
+Read `data.current` as nullable when choosing a profile. Use `doctor --no-update-check` for local-only diagnostics. Read the package version at `data.version` and Skill status by agent in the `data` array.

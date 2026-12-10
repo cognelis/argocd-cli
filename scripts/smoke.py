@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
     env["PATH"] = tmp + os.pathsep + env["PATH"]
 
     def run(*args, check=True):
-        r = subprocess.run([binary, *args], env=env, capture_output=True, text=True, timeout=20)
+        r = subprocess.run([binary, *args], env=env, capture_output=True, stdin=subprocess.DEVNULL, text=True, timeout=20)
         if check and r.returncode:
             raise RuntimeError(f"{args}: {r.stderr}")
         return r
@@ -49,9 +49,46 @@ with tempfile.TemporaryDirectory() as tmp:
     version = json.loads((ROOT/".codex-plugin/plugin.json").read_text())["version"]
     for flag in ("-v", "-V", "--version"):
         assert run(flag).stdout.strip() == version
-    assert run("version").stdout.strip() == f"argocd-cli: {version}"
+    payload = {"version": version}
+    envelope = {"schemaVersion": "1", "command": "version", "data": payload, "meta": {}}
+    for flags in ((), ("--json",), ("--output=json",), ("--short", "-o", "json")):
+        assert json.loads(run("version", *flags).stdout) == envelope
+    for flags in (("--raw",), ("--output", "raw"), ("--raw", "--output", "table")):
+        assert json.loads(run("version", *flags).stdout) == payload
+    assert json.loads(run("--raw", "version").stdout) == payload
+    assert terminal("version") == (0, f"argocd-cli: {version}\n", "")
+    exported = home/"export"/"version.json"
+    assert run("version", "--out-file", str(exported)).stdout == ""
+    assert json.loads(exported.read_text()) == envelope
+
+    def error(exit_code, category, *args):
+        result = run(*args, check=False)
+        assert result.returncode == exit_code and not result.stdout, (args, result)
+        body = json.loads(result.stderr)
+        assert body["schemaVersion"] == "1" and body["error"]["code"] == category and body["error"]["message"], (args, body)
+
+    error(1, "command_failed", "version", "--out-file", str(exported.parent))
+    for flags in (("--unknown",), ("extra",), ("--output", "bad"), ("--json", "--json")):
+        error(2, "usage", "version", *flags)
+    for args in (("--unknown",), ("no-such-action", "--output", "json"), ("help", "missing-topic"),
+                 ("profile", "--raw", "--raw"), ("completion",), ("init",), ("auth", "set-token")):
+        error(2, "usage", *args)
+    bad_format = run("version", "--unknown", "--output", "table", check=False)
+    assert bad_format.returncode == 2 and not bad_format.stdout and bad_format.stderr.startswith("Error: ")
+    # The upstream version and other native commands keep their own exit status and stderr.
+    for args in (("version", "--client", "--unknown"), ("app", "list", "--unknown")):
+        result = run(*args, check=False)
+        assert result.returncode == 1 and not result.stdout and result.stderr.startswith("unknown flag:")
+    assert set(json.loads(run("version", "-o", "wide", "-o", "json", "--client").stdout)) == {"client"}
+    assert run("version", "--client", "--short").stdout == "argocd: v3.5.0\n"
+    for args in (("auth", "status"), ("--json", "auth", "status"), ("auth", "login"), ("profile", "show", "absent"), ("config", "set", "default-profile", "absent")):
+        error(3, "config", *args)
+    for args in (("config", "show"), ("profile", "list")):
+        assert data(*args)["current"] is None and data(*args)["profiles"] == []
+    legacy = home/"legacy.json"
+    legacy.write_text(json.dumps({"current": "", "profiles": {}}))
+    assert data("--config-file", str(legacy), "profile", "list")["current"] is None
     assert run("version", "--short").stdout.strip() == version
-    assert json.loads(run("version", "-o", "json").stdout) == {"argocd-cli": version}
     assert run("version", "-o", "yaml").stdout.strip() == f"argocd-cli: {version}"
     assert set(json.loads(run("--profile", "not-configured", "version", "--client", "-o", "json").stdout)) == {"client"}
     assert "Available Commands" in run().stdout
@@ -59,7 +96,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run("config", "set", "credential-store", "file", "--allow-plaintext")
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(lambda p: run("profile", "add", p, "--url", f"https://{p}.invalid"), ("test", "prod")))
-    assert data("profile","list")["current"] == ""
+    assert data("profile","list")["current"] is None
     assert data("config","path")["path"].endswith("config.json")
     assert len(data("profile")["profiles"]) == 2
     assert data("profile","show","prod")["server"] == "prod.invalid"
@@ -78,15 +115,20 @@ with tempfile.TemporaryDirectory() as tmp:
         r = run("profile","list",*flags,check=False)
         assert r.returncode == 2 and not r.stdout and json.loads(r.stderr)["error"]["code"] == "usage", flags
     assert run("auth","check","--timeout-seconds","0",check=False).returncode == 2
-    unhealthy = run("doctor",check=False)
-    assert unhealthy.returncode and not json.loads(unhealthy.stdout)["data"]["ok"]
+    for flags in ((), ("--profile", "absent")):
+        unhealthy = run(*flags, "doctor", "--no-update-check", check=False)
+        report = json.loads(unhealthy.stdout)
+        assert report["command"] == "doctor" and report["schemaVersion"] == "1"
+        assert unhealthy.returncode == 3 and not report["data"]["ok"]
+        assert json.loads(unhealthy.stderr)["error"]["code"] == "config"
+        assert {c["name"]: c["status"] for c in report["data"]["checks"]} == {"package": "skipped", "local-config": "failed"}
     path = home/"export"/"inventory.json"
     assert run("--out-file",str(path),"profile","list","--raw").stdout == ""
     assert json.loads(path.read_text())["current"] == "prod"
     inventory = run("profile", "list", "-o", "text").stdout
     assert "Current profile" in inventory and any("prod.invalid" in row and "missing" in row for row in inventory.splitlines())
     assert run("config", "show", "-o", "table").stdout == inventory
-    diagnosis = run("doctor", "-o", "text", check=False)
+    diagnosis = run("doctor", "--no-update-check", "-o", "text", check=False)
     assert diagnosis.returncode and "failed" in diagnosis.stdout and "prod.invalid" in diagnosis.stdout
     assert "map[" not in diagnosis.stdout and diagnosis.stderr.startswith("Error: ")
     assert run("profile","list","--out-file",str(path),"-o","bad",check=False).returncode
@@ -98,15 +140,30 @@ with tempfile.TemporaryDirectory() as tmp:
 
     guide = ROOT/"skills/argocd-cli"
     assert run("skills","show").stdout == (guide/"SKILL.md").read_text()
-    run("skills","install","--target","both")
+    missing = data("skills", "status", "--target", "codex")
+    assert json.loads(run("--raw", "skills", "status", "--target", "codex").stdout) == missing
+    assert len(missing) == 1 and missing[0]["installedVersion"] is None
+    assert missing[0]["status"] == "missing" and "SKILL.md" in missing[0]["missingFiles"]
+    assert Path(missing[0]["path"]) == home/"codex/skills/argocd-cli"
+    assert not Path(missing[0]["path"]).exists()
+    error(3, "config", "--config-file", str(bad), "config", "show")
+    assert data("--config-file", str(bad), "version") == payload
+    assert data("--config-file", str(bad), "skills", "status", "--target", "codex") == missing
+    assert {r["status"] for r in data("skills","install","--target","both")} == {"installed"}
     state = data("skills","status")
-    assert set(state["targets"].values()) == {"current"}
+    by_agent = {r["agent"]: r for r in state}
+    assert set(by_agent) == {"codex", "claude"}
+    for row in state:
+        assert row["skill"] == "argocd-cli"
+        assert row["status"] == "current" and row["installedVersion"] == row["bundledVersion"] == version
+        assert row["changedFiles"] == row["missingFiles"] == row["unreadableFiles"] == []
+        assert Path(row["filePath"]) == Path(row["path"])/"SKILL.md"
     code, summary, stderr = terminal("skills", "status")
-    count = len(state["files"]["codex"])
+    count = len(by_agent["codex"]["files"])
     assert code == 0 and not stderr and "Bundled version" in summary and version in summary
     assert summary.count(f"{count}/{count}") == 2 and "references/" not in summary and "map[" not in summary
     assert run("skills", "status", "-o", "table").stdout == summary
-    assert run("skills", "install", "-o", "text").stdout == summary
+    assert {r["status"] for r in data("skills","install")} == {"unchanged"}
     code, output, stderr = terminal("skills", "status", "-o", "text", "--json")
     assert not code and not stderr and json.loads(output)["data"] == state
     code, output, stderr = terminal("skills", "status", "--json", "--raw")
@@ -115,11 +172,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 2 and not output and stderr.startswith("Error: ")
     assert run("skills", "status", "-o", "table", "--out-file", str(path)).stdout == ""
     assert path.read_text() == summary
-    for target in state["directories"].values():
+    for target in (r["path"] for r in state):
         for source in guide.rglob("*"):
             if source.is_file():
                 assert (Path(target)/source.relative_to(guide)).read_bytes() == source.read_bytes()
-    codex, claude = (Path(state["directories"][name]) for name in ("codex","claude"))
+    codex, claude = (Path(by_agent[name]["path"]) for name in ("codex","claude"))
+    entry = codex/"SKILL.md"
+    original = entry.read_text()
+    entry.write_text(original.replace(f'version: "{version}"', 'version: "0.0.1"'))
+    stale, = data("skills", "status", "--target", "codex")
+    assert stale["installedVersion"] == "0.0.1" and stale["changedFiles"] == ["SKILL.md"]
+    entry.write_text(original)
+    auxiliary = codex/"references/profiles.md"
+    auxiliary.unlink()
+    partial, = data("skills", "status", "--target", "codex")
+    assert partial["status"] == "different" and partial["missingFiles"] == ["references/profiles.md"]
+    repaired, = data("skills", "install", "--target", "codex")
+    assert repaired["status"] == "updated" and repaired["missingFiles"] == []
     extra = codex/"mine.md"
     extra.write_text("keep")
     reference = codex/"references/profiles.md"
@@ -131,10 +200,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "codex modified references/profiles.md" in " ".join(table.split())
     assert "claude symlink SKILL.md" in " ".join(table.split())
     assert "references/triage.md" not in table
-    assert damaged["targets"] == {"codex":"modified","claude":"symlink"}
+    damaged = {r["agent"]: r for r in damaged}
+    assert damaged["codex"]["status"] == "different" and damaged["codex"]["changedFiles"] == ["references/profiles.md"]
+    assert damaged["claude"]["status"] == "unreadable" and damaged["claude"]["unreadableFiles"] == ["SKILL.md"]
     assert run("skills","install",check=False).returncode and reference.read_text() == "edited"
     (claude/"SKILL.md").unlink()
-    assert data("skills","status")["targets"]["claude"] == "missing"
+    assert data("skills","status","--target","claude")[0]["status"] == "missing"
     run("skills","install")
     assert extra.read_text() == "keep"
     run("config","set","language","zh")
@@ -149,6 +220,6 @@ with tempfile.TemporaryDirectory() as tmp:
         (home/"_argocd-cli").write_text((home/"completion-zsh").read_text())
         subprocess.run(["expect", str(ROOT/"test/completion.exp")], env=env, check=True, timeout=45)
     run("profile","remove","prod")
-    assert data("profile","list")["current"] == ""
+    assert data("profile","list")["current"] is None
     assert not (home/"xdg"/"argocd"/"config").exists()
-    print("Passed profile isolation, CLI output/errors, previews, Skill files and five shell generators")
+    print("Passed public command regression: version, nullable profiles, exit codes, Skill status/install, offline doctor, previews and shell completions")

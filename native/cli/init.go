@@ -37,7 +37,7 @@ func productToken(input io.Reader) (string, error) {
 	}
 	token := strings.TrimRight(string(b), "\r\n")
 	if len(b) > 65536 || token == "" || strings.ContainsAny(token, " \t\r\n") {
-		return "", errors.New("invalid token input")
+		return "", productUsage("invalid token input")
 	}
 	return token, nil
 }
@@ -50,10 +50,10 @@ func productInit(store *productStore, name *string) *cobra.Command {
 		profile := *name
 		interactive := term.IsTerminal(int(os.Stdin.Fd()))
 		if stdin && interactive {
-			return errors.New("pipe the token to --token-stdin or omit the flag for a hidden prompt")
+			return productUsage("pipe the token to --token-stdin or omit the flag for a hidden prompt")
 		}
 		if !interactive && (profile == "" || address == "" || !stdin) {
-			return errors.New("supply --profile NAME, --url URL and --token-stdin")
+			return productUsage("supply --profile NAME, --url URL and --token-stdin")
 		}
 		reader := bufio.NewReader(cmd.InOrStdin())
 		prompt := func(label string, value *string) error {
@@ -69,7 +69,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 			return err
 		}
 		if _, err := store.profile(profile); err != nil {
-			return err
+			return productUsage(err.Error())
 		}
 		if err := prompt("Server URL: ", &address); err != nil {
 			return err
@@ -113,7 +113,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 		previous, exists := st.Profiles[profile]
 		replace, _ := cmd.Flags().GetBool("replace")
 		if exists && !replace {
-			return errors.New("profile exists; use --replace to verify and update it")
+			return productUsage("profile exists; use --replace to verify and update it")
 		}
 		var ref *productRef
 		if exists {

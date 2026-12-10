@@ -87,15 +87,6 @@ func nativeSignIn(c *cobra.Command, args []string, store *productStore, selected
 		return err
 	}
 	cfg := session.config
-	if !first && c.Parent() != c.Root() && !c.Flags().Changed("config") {
-		n, err := selected()
-		if err != nil {
-			return err
-		}
-		if n == "" {
-			return errors.New("choose a profile")
-		}
-	}
 	contextName := cfg.Current
 	if !first {
 		if override, _ := c.Flags().GetString("argocd-context"); override != "" {
@@ -305,6 +296,10 @@ func addNativeLogins(root, authLogin *cobra.Command, store *productStore, select
 		}
 		c.Run = nil
 		c.Annotations = map[string]string{"native-action": "true"}
+		if c == authLogin {
+			c.Annotations["product"] = "true"
+			c.Args = productArgs(cobra.NoArgs)
+		}
 		c.RunE = func(c *cobra.Command, args []string) error {
 			return nativeSignIn(c, args, store, selected)
 		}

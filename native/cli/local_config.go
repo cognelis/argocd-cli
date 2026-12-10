@@ -34,6 +34,8 @@ func (s productStore) localSession(c *cobra.Command, selected func() (string, er
 		}
 	} else if name, err = selected(); err != nil {
 		return session, err
+	} else if name == "" && c.Name() == "login" && c.Parent() != c.Root() {
+		return session, productConfigError{errors.New("choose a profile")}
 	}
 	if name != "" {
 		for _, flag := range []string{"server", "auth-token", "argocd-context"} {

@@ -77,13 +77,13 @@ func productEntry(items []map[string]any, field, value string) (map[string]any, 
 	for _, row := range items {
 		if row[field] == value {
 			if found != nil {
-				return nil, fmt.Errorf("duplicate %s entry", field)
+				return nil, productConfigError{fmt.Errorf("duplicate %s entry", field)}
 			}
 			found = row
 		}
 	}
 	if found == nil {
-		return nil, fmt.Errorf("missing %s entry %q", field, value)
+		return nil, productConfigError{fmt.Errorf("missing %s entry %q", field, value)}
 	}
 	return found, nil
 }
@@ -125,7 +125,7 @@ func (s productStore) readConfig(name string) (productRef, productNative, error)
 	ref, body, err := s.read(name)
 	var cfg productNative
 	if err == nil && yaml.Unmarshal(body, &cfg) != nil {
-		err = errors.New("invalid profile configuration")
+		err = productConfigError{errors.New("invalid profile configuration")}
 	}
 	return ref, cfg, err
 }

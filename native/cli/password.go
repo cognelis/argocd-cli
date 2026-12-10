@@ -51,14 +51,14 @@ func productSetPassword(s *productStore, selected func() (string, error)) *cobra
 		} else if stdin && !term.IsTerminal(int(os.Stdin.Fd())) {
 			pass, err = io.ReadAll(io.LimitReader(cmd.InOrStdin(), 65537))
 		} else {
-			return errors.New("enter the password at the hidden terminal prompt or pipe it with --password-stdin")
+			return productUsage("enter the password at the hidden terminal prompt or pipe it with --password-stdin")
 		}
 		if err != nil {
 			return err
 		}
 		value := strings.TrimSuffix(strings.TrimSuffix(string(pass), "\n"), "\r")
 		if username == "" || value == "" || len(pass) > 65536 || strings.ContainsAny(value, "\r\n") {
-			return errors.New("supply a username and one nonempty password")
+			return productUsage("supply a username and one nonempty password")
 		}
 		cfg.Login = &productLogin{Username: username, Password: value}
 		seconds, _ := cmd.Flags().GetInt("timeout-seconds")

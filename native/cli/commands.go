@@ -15,17 +15,27 @@ import (
 
 const productVersion = "0.2.2"
 
-func productCmd(use, short string, count int, run func(*cobra.Command, []string) error) *cobra.Command {
-	return &cobra.Command{Use: use, Short: short, Args: func(c *cobra.Command, a []string) error {
-		if err := cobra.ExactArgs(count)(c, a); err != nil {
+func productArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(c *cobra.Command, args []string) error {
+		if err := validate(c, args); err != nil {
 			return productUsage(err.Error())
 		}
 		return nil
-	}, RunE: run}
+	}
+}
+
+func productCmd(use, short string, count int, run func(*cobra.Command, []string) error) *cobra.Command {
+	return &cobra.Command{Use: use, Short: short, Args: productArgs(cobra.ExactArgs(count)), RunE: run}
 }
 
 func addProductCommands(root, version, login *cobra.Command) {
 	root.Use = "argocd-cli"
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if productErrorCommand(c) {
+			return productUsage(err.Error())
+		}
+		return err
+	})
 	// Flags may inherit credentials from ARGOCD_AUTH_TOKEN or ARGOCD_OPTS.
 	root.PersistentFlags().Lookup("auth-token").DefValue = ""
 	root.PersistentFlags().Lookup("header").DefValue = "[]"
@@ -60,7 +70,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 			return productInfo{}, err
 		}
 		if value == "" {
-			return productInfo{}, errors.New("choose a profile with --profile NAME or profile use NAME")
+			return productInfo{}, productConfigError{errors.New("choose a profile with --profile NAME or profile use NAME")}
 		}
 		return store.info(value)
 	}
@@ -79,7 +89,11 @@ func addProductCommands(root, version, login *cobra.Command) {
 			}
 			items = append(items, item)
 		}
-		return productOutput(cmd, productInventory{Current: st.Current, Profiles: items, Language: st.Language, CredentialStore: st.Backend})
+		var current *string
+		if st.Current != "" {
+			current = &st.Current
+		}
+		return productOutput(cmd, productInventory{Current: current, Profiles: items, Language: st.Language, CredentialStore: st.Backend})
 	}
 	show := func(cmd *cobra.Command, _ []string) error {
 		item, err := resolve()
@@ -203,7 +217,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 	var tokenStdin bool
 	token := productCmd("set-token", "Save an existing Argo CD API token for one profile", 0, func(cmd *cobra.Command, _ []string) error {
 		if !tokenStdin {
-			return errors.New("pass the API token on stdin with --token-stdin")
+			return productUsage("pass the API token on stdin with --token-stdin")
 		}
 		item, err := resolve()
 		if err != nil {
@@ -242,13 +256,21 @@ func addProductCommands(root, version, login *cobra.Command) {
 	auth.AddCommand(token)
 	config.AddCommand(productConfigSet(&store))
 	skills := productSkills()
+	// Cobra needs boolean flag types on each ancestor to find commands after leading flags.
+	for _, group := range []*cobra.Command{root, auth, skills} {
+		for _, name := range []string{"raw", "json"} {
+			group.Flags().Bool(name, false, "Management output option")
+			_ = group.Flags().MarkHidden(name)
+		}
+	}
 	completion, _, _ := root.Find([]string{"completion"})
 	productCompletion(completion, &store)
 	remove, _, _ := profiles.Find([]string{"remove"})
 	remove.Flags().Bool("dry-run", false, "Preview profile removal offline")
-	doctor := productCmd("doctor", "Check local profile configuration and expiry", 0, func(cmd *cobra.Command, _ []string) error {
+	doctor := productCmd("doctor", "Check local profile configuration, expiry and CLI updates", 0, func(cmd *cobra.Command, _ []string) error {
 		return productDoctor(cmd, store, name)
 	})
+	doctor.Flags().Bool("no-update-check", false, "Skip checking for a newer CLI release")
 	initCmd := productInit(&store, &name)
 	root.AddCommand(profiles, config, auth, skills, doctor, initCmd)
 	for _, cmd := range append(append(append(append(profiles.Commands(), config.Commands()...), auth.Commands()...), skills.Commands()...), doctor, initCmd, completion) {
@@ -258,7 +280,6 @@ func addProductCommands(root, version, login *cobra.Command) {
 		productOutputFlags(cmd)
 		cmd.Annotations = map[string]string{"product": "true"}
 		cmd.Flags().VisitAll(func(f *pflag.Flag) { f.Value = &productOnce{Value: f.Value} })
-		cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return productUsage(err.Error()) })
 	}
 	for _, g := range []*cobra.Command{profiles, config, skills, auth} {
 		g.Annotations = map[string]string{"product": "true"}
@@ -276,6 +297,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 		}
 		if g == profiles || g == config {
 			productOutputFlags(g)
+			g.Flags().VisitAll(func(f *pflag.Flag) { f.Value = &productOnce{Value: f.Value} })
 		}
 	}
 	endpoint := nativeEndpoint(&store, selected)
@@ -293,7 +315,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 		if root.PersistentFlags().Changed("profile") && name == "" {
 			return productUsage("empty profile name")
 		}
-		if managed && name != "" && cmd != initCmd {
+		if managed && name != "" && cmd != initCmd && cmd != doctor {
 			dry, _ := cmd.Flags().GetBool("dry-run")
 			if !dry {
 				st, err := store.state()
@@ -301,7 +323,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 					return err
 				}
 				if _, ok := st.Profiles[name]; !ok {
-					return fmt.Errorf("unknown profile %q", name)
+					return productConfigError{fmt.Errorf("unknown profile %q", name)}
 				}
 			}
 		}

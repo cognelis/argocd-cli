@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Read the piped package version from `data.version` and the unset default profile as `data.current: null`. Usage and profile configuration errors exit with 2 and 3 respectively.
+- Read `skills status` and `skills install` results from the `data` array by `agent`. Each row reports file differences and installed and bundled versions. Install receipts distinguish `installed`, `updated` and `unchanged`.
+- Doctor checks the latest package release. Use `--no-update-check` for offline diagnostics.
+
 ## 0.2.2 — 2026-12-10
 
 - Show a target summary and file differences for Skill status and installation in the terminal. Profile inventories and doctor diagnostics have dedicated text layouts. Piped management commands preserve their JSON schemas. Use `--json` for structured errors with a terminal and `--raw` for the unwrapped payload.

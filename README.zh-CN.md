@@ -27,6 +27,8 @@ argocd-cli version
 
 `version` 离线显示已安装的 argocd-cli 包版本。`--version` 只输出版本号，`version --client` 查看所兼容的 Argo CD 客户端版本，`--profile NAME version --upstream` 查看 Argo CD 客户端和服务端版本。
 
+在管道中从 `data.version` 读取包版本。未选定默认 profile 时，`profile list` 和 `config show` 的 `data.current` 为 `null`。管理命令遇到用法错误返回 2，缺少 profile 或配置无效时返回 3。`doctor --no-update-check` 跳过 GitHub 发布版本查询，仍执行本地诊断。`skills status --json` 的 `data` 数组按目标列出已安装版本、随包版本，以及 `changedFiles`、`missingFiles` 和 `unreadableFiles` 三组相对路径。
+
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh

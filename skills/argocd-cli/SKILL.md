@@ -1,5 +1,7 @@
 ---
 name: argocd-cli
+metadata:
+  version: "0.2.2"
 description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 

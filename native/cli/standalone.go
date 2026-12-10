@@ -107,9 +107,11 @@ func Run(args []string) int {
 			if errors.As(err, &child) {
 				return child.ExitCode()
 			}
+		} else {
+			err = productUsage(err.Error())
 		}
 	}
-	if code := ProductCommandError(c, err); code != 0 {
+	if code := ProductCommandError(c, err, args...); code != 0 {
 		return code
 	}
 	fmt.Fprintln(os.Stderr, err)
