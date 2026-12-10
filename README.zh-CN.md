@@ -4,30 +4,38 @@
 
 支持命名 profile 的原生 Argo CD 客户端，包含 Argo CD v3.5.0 的 169 个官方命令路径和英文 Agent Skill。CLI 直接调用 REST、gRPC、gRPC-Web 或 Kubernetes API。在服务器上使用已有 Argo CD 部署时，只需安装默认客户端。
 
-通知管理支持读取指定 Kubernetes 命名空间或本地清单。用 `admin notifications trigger run` 验证条件，用 `template notify` 的默认控制台目标预览消息。
+## 快速开始
 
-使用 `--port-forward-namespace NAMESPACE --kube-context CONTEXT` 可通过 Kubernetes 隧道访问 API。CLI 使用所选 Kubernetes 上下文建立连接，再用所选 Argo CD profile 认证。`admin cluster stats` 和 `admin cluster shards` 从 Redis 读取控制器缓存。
-
-集群命名空间管理、kubeconfig 导出、项目 RBAC 更新和初始密码操作直接使用所选 Kubernetes 上下文。应用、项目和仓库清单可离线生成。单源和多源应用的创建、参数设置和移除直接使用原生客户端。`app manifests` 可读取实际资源或期望清单。使用 `--local` 时从本地仓库读取文件，Helm 和 Kustomize 项目会调用本机对应的渲染工具。
-
-可用 `app sync --preview-changes` 预览同步，或用 `app diff` 比较期望状态与实际状态。普通比较支持 REST。显式要求服务端计算差异或上传本地文件生成清单时，客户端使用 gRPC 或 gRPC-Web，因为 Argo CD 的 REST 网关无法完整传递这些请求。
-
-`admin export -o backup.yaml` 会写入仅当前用户可读写的备份文件，可用 `admin import backup.yaml --dry-run` 预览恢复。检查 RBAC 时，给 `admin settings rbac can` 传 `--policy-file` 可离线读取策略，传 `--namespace` 会读取 Kubernetes ConfigMap。静默模式允许时退出码为 0，拒绝时为 1。
-
-用 `admin settings validate --argocd-cm-path FILE` 检查本地配置。`resource-overrides` 可以对清单计算健康状态、查看忽略的字段和预览资源操作。加 `--load-cluster-settings` 可从 Kubernetes 读取配置。
-
-## 安装
-
-使用 Node.js 22.15 或更高版本从公共 npm 安装。小型 npm 包按系统和 CPU 从 GitHub Releases 下载一个原生包，并按包内固定的 SHA-256 校验。禁用安装脚本时会在首次运行时下载，之后可以离线使用。
+使用 Node.js 22.15 或更高版本安装，然后查看已安装的版本。
 
 ```sh
 npm install --global @cognelis/argocd-cli
 argocd-cli version
 ```
 
+将示例地址替换为自己的服务地址，在提示中输入 `test` profile 的 token。验证成功后，列出该环境的应用。
+
+```sh
+argocd-cli --profile test init --url https://test.example.org
+argocd-cli --profile test app list -o json
+```
+
 `version` 离线显示已安装的 argocd-cli 包版本。`--version` 只输出版本号，`version --client` 查看所兼容的 Argo CD 客户端版本，`--profile NAME version --upstream` 查看 Argo CD 客户端和服务端版本。
 
-在管道中从 `data.version` 读取包版本。未选定默认 profile 时，`profile list` 和 `config show` 的 `data.current` 为 `null`。管理命令遇到用法错误返回 2，缺少 profile 或配置无效时返回 3。`doctor --no-update-check` 跳过 GitHub 发布版本查询，仍执行本地诊断。`skills status --json` 的 `data` 数组按目标列出已安装版本、随包版本，以及 `changedFiles`、`missingFiles` 和 `unreadableFiles` 三组相对路径。
+### 脚本速查
+
+| 命令 | 脚本读取的结果 |
+| --- | --- |
+| `argocd-cli --version` | 仅包版本号。 |
+| `argocd-cli version --json` | 包版本号在 `.data.version`。 |
+| `argocd-cli profile list --json`、`argocd-cli config show --json` | 空配置的 `.data.current` 为 `null`，`.data.profiles` 为 `[]`。 |
+| `argocd-cli skills status --json` | 逐项读取 `.data[].status`。检查成功返回 0，其中仍可有 `missing` 项。 |
+
+管理命令遇到用法错误返回 2，缺少 profile 或已保存的配置无效时返回 3。
+
+## 安装
+
+公共 npm 包按系统和 CPU 从 GitHub Releases 下载原生包，并按包内固定的 SHA-256 校验。禁用安装脚本时会在首次运行时下载，之后本地命令可离线运行。
 
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
@@ -51,11 +59,11 @@ python3 scripts/package.py dist/argocd-cli
 
 在 macOS 上无人值守运行时，可设置 `ARGOCD_CLI_KEYCHAIN_NO_UI=1`。如果钥匙串需要人工授权，命令会直接返回错误。
 
+如需添加第二个环境，再切回上面创建的 `test`，可运行以下命令。
+
 ```sh
-argocd-cli --profile test init --url https://test.example.org
 argocd-cli --profile prod init --url https://prod.example.org
 argocd-cli --profile test auth check
-argocd-cli --profile test app list -o json
 argocd-cli profile use test
 ```
 
@@ -72,6 +80,10 @@ argocd-cli --profile test auth status
 `autoRenew: true` 表示已启用。密码保存在该 profile 的凭据后端，默认是系统钥匙串。CLI 在下次访问服务端时用已保存的密码换取新会话，服务端仍决定每个会话的有效期。使用私有 CA 时给 `set-password` 加 `--server-crt PATH`。密码轮换后重新执行 `set-password`。脚本可由凭据管理器向 `--password-stdin` 提供密码。
 
 SSO 使用 `--profile NAME login cd.example.org --sso`。临时密码登录使用 `--profile NAME login cd.example.org`，通过 `auth login` 手动续期。`auth check` 验证服务端身份。`auth logout` 清除该 profile 的密码及 token。`auth set-token --token-stdin` 验证成功后切换为 token 认证。`profile use NAME` 选择默认项。`--config-file PATH` 选择产品配置，`--config PATH` 选择原生 Argo CD 配置。
+
+### 连接诊断
+
+运行 `argocd-cli doctor --no-update-check --json` 可跳过 GitHub 版本查询。检查失败时，`--out-file report.json` 仍会用诊断报告替换原文件，stdout 为空。脚本应检查退出码，并从报告读取 `.data.ok` 和 `.data.checks`。
 
 ## 凭据与输出
 
@@ -99,10 +111,24 @@ fpath=(~/.zsh/completions $fpath)
 
 只想在当前 zsh 临时使用时，执行 `autoload -Uz compinit && compinit`，再执行 `source <(argocd-cli completion zsh)`。也支持为 bash、fish、powershell 和 elvish 生成脚本。运行 `argocd-cli config set language zh` 或把 `zh` 换成 `en`，可切换常用补全项的说明语言。
 
+## 高级操作
+
+通知管理支持读取指定 Kubernetes 命名空间或本地清单。用 `admin notifications trigger run` 验证条件，用 `template notify` 的默认控制台目标预览消息。
+
+使用 `--port-forward-namespace NAMESPACE --kube-context CONTEXT` 可通过 Kubernetes 隧道访问 API。CLI 使用所选 Kubernetes 上下文建立连接，再用所选 Argo CD profile 认证。`admin cluster stats` 和 `admin cluster shards` 从 Redis 读取控制器缓存。
+
+集群命名空间管理、kubeconfig 导出、项目 RBAC 更新和初始密码操作直接使用所选 Kubernetes 上下文。应用、项目和仓库清单可离线生成。单源和多源应用的创建、参数设置和移除直接使用原生客户端。`app manifests` 可读取实际资源或期望清单。使用 `--local` 时从本地仓库读取文件，Helm 和 Kustomize 项目会调用本机对应的渲染工具。
+
+只读比较期望与实际状态，用 `app diff APP`。运行 `app sync APP --preview-changes` 时，有差异会提示确认，确认后提交同步。加上 `--assumeYes` 会跳过询问并提交同步。普通比较支持 REST。显式要求服务端计算差异或上传本地文件生成清单时，客户端使用 gRPC 或 gRPC-Web，因为 Argo CD 的 REST 网关无法完整传递这些请求。
+
+`admin export -o backup.yaml` 会写入仅当前用户可读写的备份文件，可用 `admin import backup.yaml --dry-run` 预览恢复。检查 RBAC 时，给 `admin settings rbac can` 传 `--policy-file` 可离线读取策略，传 `--namespace` 会读取 Kubernetes ConfigMap。静默模式允许时退出码为 0，拒绝时为 1。
+
+用 `admin settings validate --argocd-cm-path FILE` 检查本地配置。`resource-overrides` 可以对清单计算健康状态、查看忽略的字段和预览资源操作。加 `--load-cluster-settings` 可从 Kubernetes 读取配置。
+
 ## Agent Skill
 
 安装 CLI 后，可以让 Agent 执行 `argocd-cli skills install --target codex`（Claude Code 用 `--target claude`）。对 Agent 说「Argo 帮助」可查看两个例子。说「查一下 test 的 payments」开始只读排查，接着说「重算一下」会对同一应用生成新的比较报告。从 0.2.1 起支持用 `--application NAME` 生成单应用报告，没有标签的应用也可以精确重算。Agent 会处理完整版安装，无法确定目标时再询问 Kubernetes context 或命名空间。[Kubernetes 访问与本地重算指南](skills/argocd-cli/references/kubernetes.md)
 
-`skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 先显示随包版本，再按安装目标各列一行，显示状态、与随包内容一致的文件数和目录。部分文件缺失或变动时，下方会列出受影响的相对路径。`skills status --json` 包含全部托管文件。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
+`skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 先显示随包版本，再按安装目标各列一行，显示状态、与随包内容一致的文件数和目录。`changedFiles`、`missingFiles` 和 `unreadableFiles` 分别列出变动、缺失和不可读文件的相对路径。`skills status --json` 包含全部托管文件。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
 
 应用运维指南覆盖线上版本核对、跨环境发布、回滚目标选择，以及从异常资源定位到 Pod 和容器日志。[发布与回滚](skills/argocd-cli/references/releases.md) · [应用排障](skills/argocd-cli/references/triage.md)

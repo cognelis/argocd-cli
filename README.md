@@ -4,30 +4,38 @@
 
 A native client with named profiles, all 169 official Argo CD v3.5.0 command paths and an English Agent Skill. It calls REST, gRPC, gRPC-Web or Kubernetes directly. Install the default client when connecting to an existing Argo CD deployment.
 
-Notification administration reads the selected Kubernetes namespace or local manifests. Use `admin notifications trigger run` to test a condition and `template notify` with the default console recipient to preview a message.
+## Quick start
 
-Use `--port-forward-namespace NAMESPACE --kube-context CONTEXT` to reach the API through a Kubernetes tunnel. The command authenticates to Kubernetes with that context and to Argo CD with the selected profile. `admin cluster stats` and `admin cluster shards` read the controller cache from Redis.
-
-Administrative commands for cluster namespaces, kubeconfig generation, project RBAC updates and initial passwords use the selected Kubernetes context. Application, project and repository manifests can be generated offline. Application creation and source edits use the native client for single- and multi-source applications. Use `app manifests` to inspect live or desired resources. `--local` reads the local repository and invokes the local Helm or Kustomize executable when the project uses one.
-
-Use `app sync --preview-changes` to review a sync and `app diff` to compare desired and live state. Ordinary comparisons work through REST. Explicit server-side diff and server-side local manifest generation use gRPC or gRPC-Web because the Argo CD REST gateway cannot represent these requests.
-
-`admin export -o backup.yaml` writes a private backup. Preview a restore with `admin import backup.yaml --dry-run`. Use `admin settings rbac can` with `--policy-file` to check a local policy or `--namespace` to query a Kubernetes ConfigMap. The quiet check returns 0 for an allowed request and 1 for a denial.
-
-Use `admin settings validate --argocd-cm-path FILE` to check local settings. The `resource-overrides` commands evaluate resource health, ignored fields and action previews against a manifest. Add `--load-cluster-settings` to read the configuration from Kubernetes.
-
-## Install
-
-Install from the public npm registry with Node.js 22.15 or newer. The small npm package downloads one matching native archive from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Subsequent commands work offline.
+Install with Node.js 22.15 or newer and check the installed version.
 
 ```sh
 npm install --global @cognelis/argocd-cli
 argocd-cli version
 ```
 
+Replace the example URL with your server URL. At the prompt, enter the token for the `test` profile. After verification, list its applications.
+
+```sh
+argocd-cli --profile test init --url https://test.example.org
+argocd-cli --profile test app list -o json
+```
+
 `version` reports the installed argocd-cli package offline. Use `--version` for the bare number, `version --client` for the pinned Argo CD client compatibility version, or `--profile NAME version --upstream` for the Argo CD client and server.
 
-In pipelines, read the package version from `data.version`. `profile list` and `config show` return `data.current: null` when no default is selected. Management commands exit with 2 for usage errors and 3 for missing profiles or invalid profile configuration. Use `doctor --no-update-check` to skip the GitHub release lookup. `skills status --json` returns an array by agent with installed and bundled versions and relative paths in `changedFiles`, `missingFiles` and `unreadableFiles`.
+### Scripting quick reference
+
+| Command | Result to read |
+| --- | --- |
+| `argocd-cli --version` | Bare package version. |
+| `argocd-cli version --json` | Package version in `.data.version`. |
+| `argocd-cli profile list --json`, `argocd-cli config show --json` | An empty configuration returns `.data.current` as `null` and `.data.profiles` as `[]`. |
+| `argocd-cli skills status --json` | Read `.data[].status` for each installation. A `missing` entry can accompany exit code 0 when inspection succeeds. |
+
+Management commands exit with 2 for usage errors and 3 for missing profiles or invalid saved configuration.
+
+## Install
+
+The public npm package downloads the native archive for your platform from GitHub Releases and verifies its pinned SHA-256. If install scripts are disabled, the first invocation downloads it. Local commands can then run offline.
 
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
@@ -51,11 +59,11 @@ python3 scripts/package.py dist/argocd-cli
 
 For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction.
 
+To add a second environment and switch back to the `test` profile created above, run the following commands.
+
 ```sh
-argocd-cli --profile test init --url https://test.example.org
 argocd-cli --profile prod init --url https://prod.example.org
 argocd-cli --profile test auth check
-argocd-cli --profile test app list -o json
 argocd-cli profile use test
 ```
 
@@ -72,6 +80,10 @@ argocd-cli --profile test auth status
 `autoRenew: true` confirms setup. The password lives in the profile's credential store, which defaults to the system keychain. The next server command renews an expired session using that password. Argo CD controls each session's lifetime. For a private CA, add `--server-crt PATH` to `set-password`. Run `set-password` again after a password change. Scripts can pipe a password from a credential manager with `--password-stdin`.
 
 For SSO, use `--profile NAME login cd.example.org --sso`. For a temporary password session, use `--profile NAME login cd.example.org` and renew with `auth login`. Use `auth check` to verify the server identity. `auth logout` clears the saved password and tokens for the selected profile. A successful `auth set-token --token-stdin` switches it to token authentication. Select the default with `profile use NAME`. Use `--config PATH` for a native Argo CD config or `--config-file PATH` for a product registry.
+
+### Connection diagnostics
+
+Run `argocd-cli doctor --no-update-check --json` to skip the GitHub release lookup. Even when the checks fail, `--out-file report.json` replaces the file with the diagnostic report and leaves stdout empty. Check the exit code and read `.data.ok` and `.data.checks` from the report.
 
 ## Credentials and output
 
@@ -99,10 +111,24 @@ If your startup file does not initialize completion yet, add `autoload -Uz compi
 
 For the current zsh session only, run `autoload -Uz compinit && compinit`, then `source <(argocd-cli completion zsh)`. The CLI also generates completion for bash, fish, powershell and elvish. Use `argocd-cli config set language zh` or `en` for common completion descriptions.
 
+## Advanced operations
+
+Notification administration reads the selected Kubernetes namespace or local manifests. Use `admin notifications trigger run` to test a condition and `template notify` with the default console recipient to preview a message.
+
+Use `--port-forward-namespace NAMESPACE --kube-context CONTEXT` to reach the API through a Kubernetes tunnel. The command authenticates to Kubernetes with that context and to Argo CD with the selected profile. `admin cluster stats` and `admin cluster shards` read the controller cache from Redis.
+
+Administrative commands for cluster namespaces, kubeconfig generation, project RBAC updates and initial passwords use the selected Kubernetes context. Application, project and repository manifests can be generated offline. Application creation and source edits use the native client for single- and multi-source applications. Use `app manifests` to inspect live or desired resources. `--local` reads the local repository and invokes the local Helm or Kustomize executable when the project uses one.
+
+Use `app diff APP` for a read-only comparison of desired and live state. With `app sync APP --preview-changes`, a difference prompts for confirmation and accepting it submits a sync. Adding `--assumeYes` submits it without prompting. Ordinary comparisons work through REST. Explicit server-side diff and server-side local manifest generation use gRPC or gRPC-Web because the Argo CD REST gateway cannot represent these requests.
+
+`admin export -o backup.yaml` writes a private backup. Preview a restore with `admin import backup.yaml --dry-run`. Use `admin settings rbac can` with `--policy-file` to check a local policy or `--namespace` to query a Kubernetes ConfigMap. The quiet check returns 0 for an allowed request and 1 for a denial.
+
+Use `admin settings validate --argocd-cm-path FILE` to check local settings. The `resource-overrides` commands evaluate resource health, ignored fields and action previews against a manifest. Add `--load-cluster-settings` to read the configuration from Kubernetes.
+
 ## Agent Skill
 
 After installing the CLI, ask your agent to run `argocd-cli skills install --target codex` (or `--target claude`). Ask for “Argo help” to see two examples. “Check payments in test” starts a read-only investigation. Follow up with “Recalculate it” for a fresh comparison of the same application. Version 0.2.1 supports `--application NAME` for single-application reports, including applications without labels. The agent handles full-edition setup and asks for the Kubernetes context or namespace if the target is unclear. [Kubernetes access and local comparison](skills/argocd-cli/references/kubernetes.md)
 
-`skills show` prints the English guide. `skills install --target codex|claude|both` installs the guide and its references. `skills status` shows the bundled version and one row per target with its status, current file count and directory. For a partially installed or modified Skill, it lists each affected relative path. `skills status --json` includes every managed file. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).
+`skills show` prints the English guide. `skills install --target codex|claude|both` installs the guide and its references. `skills status` shows the bundled version and one row per target with its status, current file count and directory. The `changedFiles`, `missingFiles` and `unreadableFiles` lists contain relative paths. `skills status --json` includes every managed file. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).
 
 For application operations, the Skill covers verifying the deployed revision, promoting a release across environments, selecting a rollback target and tracing an unhealthy workload. [Release and rollback](skills/argocd-cli/references/releases.md) · [Application triage](skills/argocd-cli/references/triage.md)
