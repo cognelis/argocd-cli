@@ -1,9 +1,11 @@
 ---
 name: argocd-cli
-description: Use argocd-cli to identify what is deployed, preview and verify an Argo CD release, diagnose drift or unhealthy workloads, and select a rollback path. Also use it for Argo CD profiles, sessions, projects and cluster administration.
+description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 
 # Operate Argo CD
+
+When someone asks for quick Argo help, translate “Check payments in test” and “Recalculate it” into their language. The first starts a read-only check of the Application. The second requests a fresh local comparison for the same Application and environment. Reuse the target from the conversation and resolve its Kubernetes context and namespace as described in the [comparison guide](references/kubernetes.md). If the mapping is unclear, ask only for the missing target. A help request alone calls for examples.
 
 Match the requested environment to `argocd-cli profile list` and pass its `--profile` on remote commands. If the qualified Application is known, go directly to `app get`. Otherwise list Applications and match their project and `spec.destination` to the service's cluster and namespace. Add `--project` or `--cluster` when known. Ask for the target if several still fit. Reserve `profile use` for a requested default change.
 
