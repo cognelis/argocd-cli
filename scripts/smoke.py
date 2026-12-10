@@ -2,6 +2,8 @@
 import concurrent.futures
 import json
 import os
+import pty
+import select
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,6 +26,22 @@ with tempfile.TemporaryDirectory() as tmp:
         if check and r.returncode:
             raise RuntimeError(f"{args}: {r.stderr}")
         return r
+
+    def terminal(*args):
+        master, slave = pty.openpty()
+        try:
+            with os.fdopen(slave, "wb") as stdout, concurrent.futures.ThreadPoolExecutor(1) as pool:
+                command = pool.submit(subprocess.run, [binary, *args], env=env, stdout=stdout,
+                                      stderr=subprocess.PIPE, text=True, timeout=20)
+                output = bytearray()
+                # Drain concurrently and keep the slave open until all output is read on Darwin.
+                while not command.done() or select.select([master], [], [], 0)[0]:
+                    if select.select([master], [], [], 0.05)[0]:
+                        output.extend(os.read(master, 4096))
+                r = command.result()
+            return r.returncode, output.decode().replace("\r\n", "\n"), r.stderr
+        finally:
+            os.close(master)
 
     def data(*args):
         return json.loads(run(*args).stdout)["data"]
@@ -65,7 +83,12 @@ with tempfile.TemporaryDirectory() as tmp:
     path = home/"export"/"inventory.json"
     assert run("--out-file",str(path),"profile","list","--raw").stdout == ""
     assert json.loads(path.read_text())["current"] == "prod"
-    assert "prod.invalid" in run("profile","list","-o","text").stdout
+    inventory = run("profile", "list", "-o", "text").stdout
+    assert "Current profile" in inventory and any("prod.invalid" in row and "missing" in row for row in inventory.splitlines())
+    assert run("config", "show", "-o", "table").stdout == inventory
+    diagnosis = run("doctor", "-o", "text", check=False)
+    assert diagnosis.returncode and "failed" in diagnosis.stdout and "prod.invalid" in diagnosis.stdout
+    assert "map[" not in diagnosis.stdout and diagnosis.stderr.startswith("Error: ")
     assert run("profile","list","--out-file",str(path),"-o","bad",check=False).returncode
     assert json.loads(path.read_text())["current"] == "prod"
     bad = home/"bad.json"
@@ -78,6 +101,20 @@ with tempfile.TemporaryDirectory() as tmp:
     run("skills","install","--target","both")
     state = data("skills","status")
     assert set(state["targets"].values()) == {"current"}
+    code, summary, stderr = terminal("skills", "status")
+    count = len(state["files"]["codex"])
+    assert code == 0 and not stderr and "Bundled version" in summary and version in summary
+    assert summary.count(f"{count}/{count}") == 2 and "references/" not in summary and "map[" not in summary
+    assert run("skills", "status", "-o", "table").stdout == summary
+    assert run("skills", "install", "-o", "text").stdout == summary
+    code, output, stderr = terminal("skills", "status", "-o", "text", "--json")
+    assert not code and not stderr and json.loads(output)["data"] == state
+    code, output, stderr = terminal("skills", "status", "--json", "--raw")
+    assert not code and not stderr and json.loads(output) == state
+    code, output, stderr = terminal("skills", "status", "--target", "invalid")
+    assert code == 2 and not output and stderr.startswith("Error: ")
+    assert run("skills", "status", "-o", "table", "--out-file", str(path)).stdout == ""
+    assert path.read_text() == summary
     for target in state["directories"].values():
         for source in guide.rglob("*"):
             if source.is_file():
@@ -90,6 +127,10 @@ with tempfile.TemporaryDirectory() as tmp:
     (claude/"SKILL.md").unlink()
     (claude/"SKILL.md").symlink_to(extra)
     damaged = data("skills","status")
+    table = run("skills", "status", "-o", "text").stdout
+    assert "codex modified references/profiles.md" in " ".join(table.split())
+    assert "claude symlink SKILL.md" in " ".join(table.split())
+    assert "references/triage.md" not in table
     assert damaged["targets"] == {"codex":"modified","claude":"symlink"}
     assert run("skills","install",check=False).returncode and reference.read_text() == "edited"
     (claude/"SKILL.md").unlink()

@@ -79,7 +79,7 @@ func addProductCommands(root, version, login *cobra.Command) {
 			}
 			items = append(items, item)
 		}
-		return productOutput(cmd, map[string]any{"current": st.Current, "profiles": items, "language": st.Language, "credentialStore": st.Backend})
+		return productOutput(cmd, productInventory{Current: st.Current, Profiles: items, Language: st.Language, CredentialStore: st.Backend})
 	}
 	show := func(cmd *cobra.Command, _ []string) error {
 		item, err := resolve()

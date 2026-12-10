@@ -75,7 +75,7 @@ SSO 使用 `--profile NAME login cd.example.org --sso`。临时密码登录使�
 
 新 profile 默认使用 macOS 钥匙串或 Linux Secret Service。无桌面环境时可执行 `config set credential-store file --allow-plaintext`，明确选择私有明文文件。已有 profile 继续使用原后端。运行 `config set credential-store keychain --migrate` 可复制并读回验证，切换全部引用后再清理旧副本。如果清理未完成，可重复同一命令。删除当前 profile 后清空默认选择。
 
-管理命令在管道中默认输出含 `schemaVersion`、`command`、`data`、`meta` 的 JSON。`--raw` 只输出数据，`-o text` 使用文本，`--out-file PATH` 原子导出。`doctor` 在诊断失败时也输出结果。`profile add` 和 `profile remove` 支持离线 `--dry-run`。官方命令保留上游参数和输出。身份检查可用 `--timeout-seconds N` 设置时限。
+管理命令在终端里默认显示表格和带标签的字段，管道中默认输出含 `schemaVersion`、`command`、`data`、`meta` 的 JSON。用 `-o table` 或 `-o text` 可在管道中保留可读格式，`--json` 强制输出 JSON，`--raw` 仅输出数据。`--out-file PATH` 按所选格式原子导出。`doctor` 在诊断失败时也输出结果。`profile add` 和 `profile remove` 支持离线 `--dry-run`。官方命令保留上游参数和输出。身份检查可用 `--timeout-seconds N` 设置时限。
 
 CLI 优先使用 Argo CD 的 REST API。只开放 RPC 的入口会使用原生 HTTP/2 gRPC 或 gRPC-Web。三种方式都能用同一个 profile 的 token 验证身份。自动选择成功时保持静默；需要指定 gRPC-Web 时可以传 `--grpc-web`。
 
@@ -101,6 +101,6 @@ fpath=(~/.zsh/completions $fpath)
 
 安装 CLI 后，可以让 Agent 执行 `argocd-cli skills install --target codex`（Claude Code 用 `--target claude`）。对 Agent 说「Argo 帮助」可查看两个例子。说「查一下 test 的 payments」开始只读排查，接着说「重算一下」会对同一应用生成新的比较报告。从 0.2.1 起支持用 `--application NAME` 生成单应用报告，没有标签的应用也可以精确重算。Agent 会处理完整版安装，无法确定目标时再询问 Kubernetes context 或命名空间。[Kubernetes 访问与本地重算指南](skills/argocd-cli/references/kubernetes.md)
 
-`skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 显示版本、目标目录和相对文件差异。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
+`skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 先显示随包版本，再按安装目标各列一行，显示状态、与随包内容一致的文件数和目录。部分文件缺失或变动时，下方会列出受影响的相对路径。`skills status --json` 包含全部托管文件。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
 
 应用运维指南覆盖线上版本核对、跨环境发布、回滚目标选择，以及从异常资源定位到 Pod 和容器日志。[发布与回滚](skills/argocd-cli/references/releases.md) · [应用排障](skills/argocd-cli/references/triage.md)

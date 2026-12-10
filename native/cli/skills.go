@@ -27,7 +27,14 @@ type productSkillFile struct {
 	State string `json:"state"`
 }
 
-func productSkillState(target string, install bool) (map[string]any, error) {
+type productSkillReport struct {
+	Directories map[string]string             `json:"directories"`
+	Files       map[string][]productSkillFile `json:"files"`
+	Targets     map[string]string             `json:"targets"`
+	Version     string                        `json:"version"`
+}
+
+func productSkillState(target string, install bool) (*productSkillReport, error) {
 	targets, err := productTargets(target)
 	if err != nil {
 		return nil, err
@@ -137,7 +144,7 @@ func productSkillState(target string, install bool) (map[string]any, error) {
 			}
 		}
 	}
-	return map[string]any{"version": productVersion, "targets": states, "directories": paths, "files": files}, nil
+	return &productSkillReport{Directories: paths, Files: files, Targets: states, Version: productVersion}, nil
 }
 func productSkills() *cobra.Command {
 	g := &cobra.Command{Use: "skills", Aliases: []string{"skill"}, Short: "Inspect and install the bundled Agent Skill"}

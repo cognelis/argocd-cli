@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show a target summary and file differences for Skill status and installation in the terminal. Profile inventories and doctor diagnostics have dedicated text layouts. Piped management commands preserve their JSON schemas. Use `--json` for structured errors with a terminal and `--raw` for the unwrapped payload.
+
 ## 0.2.1 — 2026-12-10
 
 - Select a single Application by Kubernetes name with `admin app get-reconcile-results --application NAME` for stored reports and fresh comparisons. Successful local comparisons are quiet by default. Pass an explicit `--loglevel` to inspect controller logs.
