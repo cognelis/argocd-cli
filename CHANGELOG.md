@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 — 2026-12-10
 
 - Show a target summary and file differences for Skill status and installation in the terminal. Profile inventories and doctor diagnostics have dedicated text layouts. Piped management commands preserve their JSON schemas. Use `--json` for structured errors with a terminal and `--raw` for the unwrapped payload.
 
