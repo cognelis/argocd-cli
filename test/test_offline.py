@@ -73,6 +73,14 @@ class OfflineTests(unittest.TestCase):
 
     def test_distribution_versions(self):
         manifests = [ROOT / d / "plugin.json" for d in (".codex-plugin",".claude-plugin")]
+        self.assertTrue((ROOT / "LICENSE").read_text().startswith("MIT License\n"))
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
+        self.assertIn("Copyright 2017-2018 The Argo Authors", notices)
+        self.assertIn("END OF TERMS AND CONDITIONS", notices)
+        for p in manifests:
+            self.assertEqual(json.loads(p.read_text())["license"], "MIT")
+        guide = (ROOT / "skills/argocd-cli/SKILL.md").read_text().split("---", 2)[1]
+        self.assertIn("license: MIT", guide.splitlines())
         versions = [json.loads(p.read_text())["version"] for p in manifests]
         self.assertEqual(versions,[versions[0]]*2)
         self.assertIn(f'const productVersion = "{versions[0]}"',(ROOT/"native/cli/commands.go").read_text())

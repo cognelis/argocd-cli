@@ -40,11 +40,11 @@ The public npm package downloads the native archive for your platform from GitHu
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
-npm install --global ./argocd-cli-0.4.0-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.4.1-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.4.0-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
+Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.4.1-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
@@ -156,3 +156,9 @@ After installing the CLI, ask your agent to run `argocd-cli skills install --tar
 `skills show` prints the English guide. `skills install --target NAME` installs the guide and its references. `skills status` shows the bundled version and one row per target with its status, current file count and directory. The `changedFiles`, `missingFiles` and `unreadableFiles` lists contain relative paths. `skills status --json` includes every managed file. See the [credential reference](skills/argocd-cli/references/profiles.md) and [validation and release workflow](CONTRIBUTING.md).
 
 For application operations, the Skill covers verifying the deployed revision, promoting a release across environments, selecting a rollback target and tracing an unhealthy workload. [Release and rollback](skills/argocd-cli/references/releases.md) · [Application triage](skills/argocd-cli/references/triage.md)
+
+## License
+
+The project's original code and documentation are available under the [MIT License](LICENSE). Upstream code and third-party components retain their original licenses and copyright notices.
+
+Argo CD, GitOps Engine and the UI retain their Apache-2.0 license. See [third-party notices](THIRD_PARTY_NOTICES.md).

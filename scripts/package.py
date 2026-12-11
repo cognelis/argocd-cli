@@ -23,11 +23,11 @@ def pack_launcher(work, dist, version, checksums):
     shutil.copyfile(ROOT / "scripts/npm-cli.cjs", launcher)
     shutil.copyfile(ROOT / "scripts/npm-install.cjs", pkg / "install.cjs")
     launcher.chmod(0o755)
-    for name in ("LICENSE", "README.md", "README.zh-CN.md"):
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.zh-CN.md"):
         shutil.copy2(ROOT / name, pkg / name)
     for directory in ("skills", ".codex-plugin", ".claude-plugin"):
         shutil.copytree(ROOT / directory, pkg / directory)
-    manifest = {"name": NAME, "version": version, "license": "Apache-2.0", "repository": REPOSITORY,
+    manifest = {"name": NAME, "version": version, "license": "MIT", "repository": REPOSITORY,
                 "description": "Native Argo CD CLI with isolated profiles and an Agent Skill.",
                 "bin": {"argocd-cli": "bin/argocd-cli.cjs"}, "engines": {"node": ">=22.15.0"},
                 "os": ["darwin", "linux"], "cpu": ["arm64", "x64"],
@@ -76,10 +76,10 @@ def pack_native(binary, version, edition):
         shutil.copy2(binary, pkg / "bin/argocd-cli")
         for directory in ("skills", ".codex-plugin", ".claude-plugin"):
             shutil.copytree(ROOT / directory, pkg / directory)
-        for name in ("LICENSE", "README.md", "README.zh-CN.md"):
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.zh-CN.md"):
             shutil.copy2(ROOT / name, pkg / name)
         native_name = f"{NAME}{edition}-{os_name}-{cpu}"
-        manifest = {"name": native_name, "version": version, "license": "Apache-2.0", "repository": REPOSITORY,
+        manifest = {"name": native_name, "version": version, "license": "MIT", "repository": REPOSITORY,
                     "os": [os_name], "cpu": [cpu], "bin": {"argocd-cli": "bin/argocd-cli"}}
         (pkg / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
         env = dict(os.environ, npm_config_cache=str(work / "cache"), npm_config_userconfig=os.devnull,
@@ -92,6 +92,9 @@ def pack_native(binary, version, edition):
                        cwd=work, env=env, check=True)
         installed = prefix / "bin/argocd-cli"
         module = prefix / "lib/node_modules" / native_name
+        assert json.loads((module / "package.json").read_text())["license"] == "MIT"
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            assert (module / name).read_bytes() == (ROOT / name).read_bytes()
         for source in pkg.rglob("*"):
             if source.is_file() and source.parent != pkg / "bin":
                 assert source.read_bytes() == (module / source.relative_to(pkg)).read_bytes(), source.name

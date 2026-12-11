@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 — 2026-12-11
+
+- License the CLI's original code and Skill under MIT. Both native editions and the npm launcher include the original Argo CD Apache-2.0 license and attribution in `THIRD_PARTY_NOTICES.md`.
+
 ## 0.4.0 — 2026-12-11
 
 - List local Skill roots with `skills targets`. Use `skills install` or `skills status` with `--target agents`, a named client, or `--dir ROOT`. Preview installation with `--dry-run`. Existing `codex`, `claude` and default two-destination calls remain supported. `all` and `both` select only those two destinations.

@@ -22,7 +22,7 @@ func TestMigrateReleasedSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tag := range []string{"v0.1.0", "v0.1.1", "v0.2.0", "v0.2.1", "v0.2.2", "v0.3.0"} {
+	for _, tag := range []string{"v0.1.0", "v0.1.1", "v0.2.0", "v0.2.1", "v0.2.2", "v0.3.0", "v0.4.0"} {
 		t.Run(tag, func(t *testing.T) {
 			ref := "refs/tags/" + tag
 			if exec.Command("git", "show-ref", "--verify", "--quiet", ref).Run() != nil {

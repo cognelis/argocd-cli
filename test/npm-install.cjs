@@ -11,6 +11,10 @@ async function main() {
   await assert.rejects(install(() => new Response('damaged')), /SHA-256 mismatch/);
   assert.equal(fs.existsSync(binary), false);
   const pkg = require(path.join(directory, 'package.json'));
+  assert.equal(pkg.license, 'MIT');
+  for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+    assert.deepEqual(fs.readFileSync(path.join(directory, name)), fs.readFileSync(path.join(__dirname, '..', name)));
+  }
   const url = 'https://github.com/cognelis/argocd-cli/releases/download/v' + pkg.version + '/' + path.basename(archive);
   assert.equal(await install(address => {
     assert.equal(address, url);
