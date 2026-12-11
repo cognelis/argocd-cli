@@ -94,7 +94,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 			if err := prompt("Completion language [ "+st.Language+" ] (en/zh): ", &lang); err != nil {
 				return err
 			}
-			if err := prompt("Install Skill [both] (codex/claude/both/none): ", &target); err != nil {
+			if err := prompt("Install Skill [both] (agents/codex/claude/both/none or skills targets name): ", &target); err != nil {
 				return err
 			}
 		}
@@ -159,7 +159,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 			return err
 		}
 		if target != "none" {
-			if _, err := productSkillState(target, true); err != nil {
+			if _, err := productSkillState(target, "", true); err != nil {
 				return fmt.Errorf("profile saved; retry skills install --target %s: %w", target, err)
 			}
 		}
@@ -168,7 +168,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 	cmd.Flags().StringVar(&address, "url", "", "Argo CD HTTPS server URL")
 	cmd.Flags().BoolVar(&stdin, "token-stdin", false, "Read an API token from standard input")
 	cmd.Flags().StringVar(&lang, "language", "", "Completion language (en or zh)")
-	cmd.Flags().StringVar(&target, "skill-target", "", "Install Skill for codex, claude, both or none")
+	cmd.Flags().StringVar(&target, "skill-target", "", "Install Skill for agents, codex, claude, both, none or a name from skills targets")
 	cmd.Flags().Bool("replace", false, "Verify and replace an existing profile")
 	return cmd
 }

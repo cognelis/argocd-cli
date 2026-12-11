@@ -198,7 +198,7 @@ func productCompletions(root *cobra.Command, store *productStore) {
 		c.LocalNonPersistentFlags().VisitAll(flags)
 		c.PersistentFlags().VisitAll(flags)
 		if c.Annotations["product"] == "true" {
-			for name, fn := range map[string]cobra.CompletionFunc{"output": enums("output", "auto", "json", "raw", "text", "table"), "target": enums("target", "codex", "claude", "both"), "skill-target": enums("target", "codex", "claude", "both", "none"), "language": enums("language", "en", "zh")} {
+			for name, fn := range map[string]cobra.CompletionFunc{"output": enums("output", "auto", "json", "raw", "text", "table"), "target": enums("target", skillTargetNames()...), "skill-target": enums("target", append(skillTargetNames(), "none")...), "language": enums("language", "en", "zh")} {
 				if c.Flags().Lookup(name) != nil {
 					_ = c.RegisterFlagCompletionFunc(name, fn)
 				}

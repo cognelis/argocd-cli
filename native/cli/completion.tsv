@@ -55,11 +55,38 @@ output	json	JSON envelope	JSON 封装
 output	raw	JSON payload	JSON 数据
 output	table	Table	表格
 output	text	Text	文本
-target	all	Codex and Claude Code	Codex 和 Claude Code
-target	codex	Codex only	仅 Codex
-target	claude	Claude Code only	仅 Claude Code
-target	both	Codex and Claude Code	Codex 和 Claude Code
 target	none	Skip Skill installation	跳过 Skill 安装
 flags	--skill-target	Choose Skill installation target	选择 Skill 安装目标
 flags	--language	Choose completion language	选择补全语言
 flags	--no-update-check	Skip the CLI release check	跳过 CLI 版本更新检查
+skills	targets	List Skill targets and directories	列出 Skill 目标和目录
+flags	--dir	Choose a skills root directory	指定 Skill 根目录
+skills	migrate	Migrate the legacy Codex Skill	迁移旧版 Codex Skill
+target	all	Shared skills and Claude Code	共享目录和 Claude Code
+target	both	Shared skills and Claude Code	共享目录和 Claude Code
+target	agents	Shared skills directory	共享 Skill 目录
+target	codex	Shared skills directory	共享 Skill 目录
+target	cursor	Shared skills directory	共享 Skill 目录
+target	gemini	Shared skills directory	共享 Skill 目录
+target	copilot	Shared skills directory	共享 Skill 目录
+target	opencode	Shared skills directory	共享 Skill 目录
+target	kimi	Shared skills directory	共享 Skill 目录
+target	qwen	Shared skills directory	共享 Skill 目录
+target	cline	Shared skills directory	共享 Skill 目录
+target	kiro	Shared skills directory	共享 Skill 目录
+target	zed	Shared skills directory	共享 Skill 目录
+target	junie	Shared skills directory	共享 Skill 目录
+target	amp	Shared skills directory	共享 Skill 目录
+target	droid	Shared skills directory	共享 Skill 目录
+target	kilo	Shared skills directory	共享 Skill 目录
+target	pi	Shared skills directory	共享 Skill 目录
+target	openclaw	Shared skills directory	共享 Skill 目录
+target	devin	Shared skills directory	共享 Skill 目录
+target	claude	Claude Code only	仅 Claude Code
+target	antigravity	Dedicated skills directory	专属 Skill 目录
+target	trae-cn	Dedicated skills directory	专属 Skill 目录
+target	trae	Dedicated skills directory	专属 Skill 目录
+target	codebuddy	Dedicated skills directory	专属 Skill 目录
+target	hermes	Dedicated skills directory	专属 Skill 目录
+target	qoder	Dedicated skills directory	专属 Skill 目录
+target	windsurf	Dedicated skills directory	专属 Skill 目录

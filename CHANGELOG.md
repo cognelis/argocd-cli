@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 — 2026-12-11
+
+- List local Skill roots with `skills targets`. Use `skills install` or `skills status` with `--target agents`, a named client, or `--dir ROOT`. Preview installation with `--dry-run`. Existing `codex`, `claude` and default two-destination calls remain supported. `all` and `both` select only those two destinations.
+- New Codex installations use `~/.agents/skills`. Existing copies stay in place until `skills migrate` verifies and backs them up. Run `skills migrate --dry-run` first. Custom `CODEX_HOME` installations remain isolated.
+
 ## 0.3.0 — 2026-12-10
 
 - Read the piped package version from `data.version` and the unset default profile as `data.current: null`. Clearing the default with `profile use ''` also returns `null`. Usage and profile configuration errors exit with 2 and 3 respectively. Invalid credential stores and stale default profiles are reported by configuration checks and can be corrected with `config set`.

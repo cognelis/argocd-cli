@@ -164,6 +164,67 @@ with tempfile.TemporaryDirectory() as tmp:
 
     guide = ROOT/"skills/argocd-cli"
     assert run("skills","show").stdout == (guide/"SKILL.md").read_text()
+    # An explicit non-default CODEX_HOME retains the isolated legacy behavior.
+    targets = {r["target"]: Path(r["path"]) for r in data("skills", "targets")}
+    assert targets["agents"] == targets["cursor"] == home/".agents/skills"
+    assert targets["codex"] == home/"codex/skills"
+    assert targets["claude"] == home/"claude/skills"
+    assert targets["antigravity"] == home/".gemini/config/skills"
+    assert targets["trae-cn"] == home/".trae-cn/skills"
+    error(2, "usage", "skills", "migrate", "--dry-run")
+    custom = home/"project space"/"my-skills"
+    error(2, "usage", "skills", "install", "--target", "all", "--dir", str(custom))
+    error(2, "usage", "skills", "install", "--dir", "")
+    plan = json.loads(run("skills", "install", "--dir", str(custom), "--dry-run").stdout)
+    assert plan["command"] == "skills.plan" and plan["data"][0]["status"] == "missing"
+    assert not custom.exists()
+    assert data("skills", "install", "--dir", str(custom))[0]["agent"] == "custom"
+    assert data("skills", "status", "--dir", str(custom))[0]["status"] == "current"
+    assert (custom/"argocd-cli/SKILL.md").read_bytes() == (guide/"SKILL.md").read_bytes()
+    assert data("skills", "install", "--target", "gemini")[0]["status"] == "installed"
+    assert data("skills", "status", "--target", "agents")[0]["status"] == "current"
+
+    with tempfile.TemporaryDirectory() as clean:
+        fresh = Path(clean)
+        old_env = env.copy()
+        env["HOME"] = clean
+        env.pop("CODEX_HOME")
+        env.pop("CLAUDE_CONFIG_DIR")
+        old = fresh/".codex/skills/argocd-cli"
+        shared = fresh/".agents/skills/argocd-cli"
+        assert Path(data("skills", "status", "--target", "codex")[0]["path"]) == shared
+        shutil.copytree(guide, old)
+        assert Path(data("skills", "status", "--target", "codex")[0]["path"]) == old
+        assert run("skills", "install", "--target", "agents", check=False).returncode
+        assert data("skills", "migrate", "--dry-run")["status"] == "planned"
+        assert not shared.parent.exists() and old.exists()
+        note = old/"local.md"
+        note.write_text("keep")
+        assert run("skills", "migrate", check=False).returncode and note.read_text() == "keep"
+        note.unlink()
+        source = old/"SKILL.md"
+        original = source.read_bytes()
+        source.write_bytes(original + b"edited")
+        assert run("skills", "migrate", check=False).returncode and not shared.exists()
+        source.unlink()
+        source.symlink_to(guide/"SKILL.md")
+        assert run("skills", "migrate", check=False).returncode and source.is_symlink()
+        source.unlink()
+        assert run("skills", "migrate", check=False).returncode
+        source.write_bytes(original)
+        shared.mkdir(parents=True)
+        assert run("skills", "migrate", check=False).returncode
+        assert run("skills", "install", check=False).returncode and not (fresh/".claude").exists()
+        assert {r["agent"] for r in data("skills", "status")} == {"codex", "agents", "claude"}
+        shared.rmdir()
+        result = data("skills", "migrate")
+        assert result["status"] == "migrated" and not old.exists()
+        assert (Path(result["backup"])/"SKILL.md").read_bytes() == original
+        assert (shared/"SKILL.md").read_bytes() == original
+        assert data("skills", "migrate")["status"] == "no-legacy"
+        assert data("skills", "install", "--target", "codex")[0]["status"] == "unchanged"
+        env = old_env
+
     missing = data("skills", "status", "--target", "codex")
     assert json.loads(run("--raw", "skills", "status", "--target", "codex").stdout) == missing
     assert len(missing) == 1 and missing[0]["installedVersion"] is None

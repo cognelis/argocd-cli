@@ -40,11 +40,11 @@ argocd-cli --profile test app list -o json
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.3.0-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.4.0-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.3.0-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
+只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.4.0-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
@@ -127,8 +127,32 @@ fpath=(~/.zsh/completions $fpath)
 
 ## Agent Skill
 
+默认安装到共享目录 `~/.agents/skills/` 和 Claude Code 的 `~/.claude/skills/`。`all` 与 `both` 都只选这两处。设置 `CLAUDE_CONFIG_DIR` 后，Claude 副本改用该目录下的 `skills/`。`skill` 和 `skills` 两种命令写法都可用。
+
+```sh
+argocd-cli skills targets
+argocd-cli skills install --target agents --dry-run
+argocd-cli skills install --target agents
+argocd-cli skills install --target trae-cn
+argocd-cli skills install --dir "$PWD/.agents/skills"
+argocd-cli skills status --dir "$PWD/.agents/skills" --json
+```
+
+- `agents`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`、`kimi` 和 `qwen` 等名称共用一个目录。其他读取该目录的本地 Agent 也能看到这些文件。`skills targets` 列出每个名称和解析后的根目录，不检测客户端是否已安装。
+- `claude`、`antigravity`、`trae`、`trae-cn`、`codebuddy`、`hermes`、`qoder`、`windsurf` 各用专属目录。按需指定，避免在同一客户端中重复加载。
+- `--dir ROOT` 只写指定根目录下的 `<Skill 名>/`，可以使用相对路径。不要同时传 `--target`。检查或更新自定义目录时需再次指定该路径。
+- `skills install --dry-run` 只比较文件，JSON 命令名为 `skills.plan`。确认差异后，去掉 `--dry-run` 执行安装。安装会替换有改动的托管文件，保留额外文件。`current` 只说明内容匹配，更新后请重新加载 Agent。
+
+### 迁移旧版 Codex 目录
+
+已有 `~/.codex/skills/argocd-cli` 时，旧的 `codex` 和默认命令继续原位维护该副本。要让多个 Agent 共用它，先运行 `argocd-cli skills migrate --dry-run`，确认后再运行 `argocd-cli skills migrate`。迁移会核对完整目录和文件哈希，把当前随包内容安装到共享目录，并将旧目录完整备份到 `~/.codex/argocd-cli-backup-*/argocd-cli`。回执的 `backup` 给出备份位置，重跑返回 `no-legacy`。
+
+若两处已共存，先用 `skills status` 查看两个路径。来源不明、文件有改动、缺失、多余或含链接时，迁移会停止。请先在扫描目录之外备份并人工合并定制。显式指定非默认 `CODEX_HOME` 时，`codex` 仍使用其 `skills/`，迁移命令拒绝操作。`agents` 始终指向共享根目录。
+
+### 使用指南
+
 安装 CLI 后，可以让 Agent 执行 `argocd-cli skills install --target codex`（Claude Code 用 `--target claude`）。对 Agent 说「Argo 帮助」可查看两个例子。说「查一下 test 的 payments」开始只读排查，接着说「重算一下」会对同一应用生成新的比较报告。从 0.2.1 起支持用 `--application NAME` 生成单应用报告，没有标签的应用也可以精确重算。Agent 会处理完整版安装，无法确定目标时再询问 Kubernetes context 或命名空间。[Kubernetes 访问与本地重算指南](skills/argocd-cli/references/kubernetes.md)
 
-`skills show` 显示英文指南。`skills install --target codex|claude|both` 安装指南及参考文件。`skills status` 先显示随包版本，再按安装目标各列一行，显示状态、与随包内容一致的文件数和目录。`changedFiles`、`missingFiles` 和 `unreadableFiles` 分别列出变动、缺失和不可读文件的相对路径。`skills status --json` 包含全部托管文件。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
+`skills show` 显示英文指南。`skills install --target NAME` 安装指南及参考文件。`skills status` 先显示随包版本，再按安装目标各列一行，显示状态、与随包内容一致的文件数和目录。`changedFiles`、`missingFiles` 和 `unreadableFiles` 分别列出变动、缺失和不可读文件的相对路径。`skills status --json` 包含全部托管文件。详见[凭据参考](skills/argocd-cli/references/profiles.md)和[验收与发布流程](CONTRIBUTING.md)。
 
 应用运维指南覆盖线上版本核对、跨环境发布、回滚目标选择，以及从异常资源定位到 Pod 和容器日志。[发布与回滚](skills/argocd-cli/references/releases.md) · [应用排障](skills/argocd-cli/references/triage.md)

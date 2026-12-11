@@ -70,6 +70,11 @@ func productOutput(cmd *cobra.Command, data any) error {
 		var buf bytes.Buffer
 		w := tabwriter.NewWriter(&buf, 0, 2, 2, ' ', 0)
 		switch v := data.(type) {
+		case skillLocations:
+			fmt.Fprintln(w, "TARGET\tDIRECTORY")
+			for _, loc := range v {
+				fmt.Fprintf(w, "%s\t%s\n", loc.Target, productCell(loc.Path))
+			}
 		case productSkillReport:
 			v.writeText(w)
 		case productInventory:
@@ -99,6 +104,11 @@ func productOutput(cmd *cobra.Command, data any) error {
 		return productBytes(cmd, buf.Bytes())
 	case "json":
 		name := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
+		if name == "skills install" && cmd.Flags().Changed("dry-run") {
+			if dry, _ := cmd.Flags().GetBool("dry-run"); dry {
+				name = "skills plan"
+			}
+		}
 		data = map[string]any{"schemaVersion": "1", "command": strings.ReplaceAll(name, " ", "."), "data": data, "meta": map[string]any{}}
 	}
 	b, err := json.Marshal(data)
@@ -167,6 +177,9 @@ func (r productSkillReport) writeText(w *tabwriter.Writer) {
 			}
 		}
 		fmt.Fprintf(w, "%s\t%s\t%d/%d\t%s\n", target, row.Status, current, len(files), productCell(row.Path))
+		if row.Notice != "" {
+			fmt.Fprintln(w, row.Notice)
+		}
 		if missing == len(files) {
 			continue
 		}
