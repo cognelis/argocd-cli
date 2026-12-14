@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,21 @@ import (
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
 )
+
+// Compare existing aliases and paths that a command may create during this invocation.
+func sameExportPath(a, b string) bool {
+	if b == "" {
+		return false
+	}
+	x, errX := filepath.Abs(a)
+	y, errY := filepath.Abs(b)
+	if errX == nil && errY == nil && x == y {
+		return true
+	}
+	left, errX := os.Stat(a)
+	right, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(left, right)
+}
 
 func productBytes(cmd *cobra.Command, b []byte) error {
 	path, _ := cmd.Flags().GetString("out-file")

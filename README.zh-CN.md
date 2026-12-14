@@ -40,11 +40,11 @@ argocd-cli --profile test app list -o json
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.4.1-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.4.2-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.4.1-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
+只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.4.2-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
@@ -90,6 +90,8 @@ SSO 使用 `--profile NAME login cd.example.org --sso`。临时密码登录使�
 新 profile 默认使用 macOS 钥匙串或 Linux Secret Service。无桌面环境时可执行 `config set credential-store file --allow-plaintext`，明确选择私有明文文件。已有 profile 继续使用原后端。运行 `config set credential-store keychain --migrate` 可复制并读回验证，切换全部引用后再清理旧副本。如果清理未完成，可重复同一命令。删除当前 profile 后清空默认选择。
 
 管理命令在终端里默认显示表格和带标签的字段，管道中默认输出含 `schemaVersion`、`command`、`data`、`meta` 的 JSON。用 `-o table` 或 `-o text` 可在管道中保留可读格式，`--json` 强制输出 JSON，`--raw` 仅输出数据。`--out-file PATH` 按所选格式原子导出。`doctor` 在诊断失败时也输出结果。`profile add` 和 `profile remove` 支持离线 `--dry-run`。官方命令保留上游参数和输出。身份检查可用 `--timeout-seconds N` 设置时限。
+
+导出路径不能与 CLI 或 Argo CD 配置相同。`app wait` 的每个包含条件都需要匹配到资源，建议用 `--timeout` 限制等待时间。`app get` 刷新超时后会先向 stderr 发出警告，再读取缓存。多源应用的 `app list --path` 和 `--repo` 只筛选第一个来源，其他来源可从 JSON 中的 `spec.sources` 查看。
 
 CLI 优先使用 Argo CD 的 REST API。只开放 RPC 的入口会使用原生 HTTP/2 gRPC 或 gRPC-Web。三种方式都能用同一个 profile 的 token 验证身份。自动选择成功时保持静默；需要指定 gRPC-Web 时可以传 `--grpc-web`。
 

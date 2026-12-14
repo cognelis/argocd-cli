@@ -2,7 +2,7 @@
 name: argocd-cli
 license: MIT
 metadata:
-  version: "0.4.1"
+  version: "0.4.2"
 description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 
@@ -32,3 +32,5 @@ Use `application-namespace/name` to address the Application. A workload can have
 For ordinary application checks, use the configured Argo CD profile. If the user requests Kubernetes-only access (`--core`) or a fresh local controller comparison (`admin app get-reconcile-results PATH --refresh`), follow [Kubernetes access and local comparison](references/kubernetes.md). Handle edition selection, installation and report collection for the user. Use the requested Kubernetes identity and namespace. If a profile is denied access, report that result.
 
 For other native operations, use the relevant command's `--help`. In reports, name the profile and Application and give the observed revision and finding that answer the user's question.
+
+Keep `--out-file` separate from both configuration files. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. A refresh timeout in `app get` warns on stderr before retrying without refresh. For multi-source applications, `app list --path` and `--repo` use the first source. Check `spec.sources` in JSON to search the others.

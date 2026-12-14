@@ -112,6 +112,7 @@ func productTestAppLifecycle(t *testing.T, check, fail func(...string) string) {
 	require.NoError(t, json.Unmarshal([]byte(check("app", "wait", "ns/life-selected", "--sync", "--resource", "*:*:*", "--resource", "!*:Pod:ns/*", "--timeout", "2", "-o", "json")), &a))
 	require.Contains(t, check("app", "wait", "-N", "ns", "life-await-delete", "--delete", "--timeout", "2"), "deleted")
 	require.Contains(t, fail("app", "wait", "ns/life-timeout", "--health", "--timeout", "1", "-o", "json"), "timed out")
+	require.Contains(t, fail("app", "wait", "ns/life-timeout", "--sync", "--resource", "apps:Deployment:ns/absent", "--timeout", "1", "-o", "json"), "timed out")
 	require.Contains(t, fail("app", "wait", "ns/life-selected", "--resource", "bad"), "GROUP:KIND")
 	require.Contains(t, fail("app", "rollback", "ns/life-rollback", "7"), "in history")
 	require.Contains(t, check("app", "rollback", "ns/life-rollback", "--timeout", "2", "-o", "json"), "9007199254740993")

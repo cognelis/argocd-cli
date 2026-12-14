@@ -44,9 +44,8 @@ func parseAppSelection(c *cobra.Command) ([]appSelection, error) {
 }
 func includesAppResource(r resourceRef, filters []appSelection) bool {
 	hasInclude, included := false, false
-	match := func(filter, value string) bool { return filter == "*" || filter == value }
 	for _, f := range filters {
-		matches := match(f.Group, r.Group) && match(f.Kind, r.Kind) && match(f.Name, r.Name) && (f.Namespace == "" || match(f.Namespace, r.Namespace))
+		matches := f.matches(r)
 		if f.Exclude {
 			if matches {
 				return false
@@ -57,6 +56,11 @@ func includesAppResource(r resourceRef, filters []appSelection) bool {
 		}
 	}
 	return !hasInclude || included
+}
+
+func (f appSelection) matches(r resourceRef) bool {
+	match := func(filter, value string) bool { return filter == "*" || filter == value }
+	return match(f.Group, r.Group) && match(f.Kind, r.Kind) && match(f.Name, r.Name) && (f.Namespace == "" || match(f.Namespace, r.Namespace))
 }
 
 type appWaitConditions struct {
@@ -99,8 +103,22 @@ func (w appWaitConditions) ready(app applicationRow, filters []appSelection) boo
 	if len(filters) == 0 {
 		return readyState(app.Status.Sync.Status, app.Status.Health.Status)
 	}
+	// A missing target must not satisfy a readiness check, even when another
+	// requested resource is healthy. Keep watching for newly created resources.
+	matched := make([]bool, len(filters))
 	for _, r := range resourceStates(app) {
-		if includesAppResource(r.resourceRef, filters) && !readyState(r.Status, r.Health) {
+		if !includesAppResource(r.resourceRef, filters) {
+			continue
+		}
+		if !readyState(r.Status, r.Health) {
+			return false
+		}
+		for i, filter := range filters {
+			matched[i] = matched[i] || filter.matches(r.resourceRef)
+		}
+	}
+	for i, filter := range filters {
+		if !filter.Exclude && !matched[i] {
 			return false
 		}
 	}
@@ -130,7 +148,8 @@ func appTargets(c *cobra.Command, p *profileAPI, args []string, union bool) ([]s
 	names := []string{}
 	if union {
 		names = append(names, args...)
-	} else if len(list.Items) == 0 {
+	}
+	if len(names) == 0 && len(list.Items) == 0 {
 		return nil, fmt.Errorf("no apps match selector %q", selector)
 	}
 	for _, a := range list.Items {

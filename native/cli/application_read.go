@@ -109,6 +109,9 @@ func getNativeApplication(c *cobra.Command, args []string, p *profileAPI) error 
 	var raw json.RawMessage
 	err := p.client.Invoke(ctx, applicationService+"Get", p.token, query, &raw)
 	if err != nil && seconds > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) && c.Context().Err() == nil {
+		if query["refresh"] != "" {
+			fmt.Fprintln(c.ErrOrStderr(), "Warning: application refresh timed out. Retrying without refresh. Results may be stale.")
+		}
 		delete(query, "refresh")
 		err = p.client.Invoke(c.Context(), applicationService+"Get", p.token, query, &raw)
 	}

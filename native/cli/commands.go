@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const productVersion = "0.4.1"
+const productVersion = "0.4.2"
 
 func productArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(c *cobra.Command, args []string) error {
@@ -308,6 +308,14 @@ func addProductCommands(root, version, login *cobra.Command) {
 	productCompletions(root, &store)
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		managed := cmd.Annotations["product"] == "true"
+		if managed || cmd == version {
+			if dest, _ := cmd.Flags().GetString("out-file"); dest != "" {
+				upstream, _ := cmd.Flags().GetString("config")
+				if sameExportPath(dest, store.Path) || sameExportPath(dest, upstream) {
+					return productUsage("--out-file must differ from the CLI and Argo CD configuration files")
+				}
+			}
+		}
 		if root.PersistentFlags().Changed("profile") && name == "" {
 			return productUsage("empty profile name")
 		}

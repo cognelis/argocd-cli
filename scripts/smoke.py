@@ -144,6 +144,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "map[" not in diagnosis.stdout and diagnosis.stderr.startswith("Error: ")
     assert run("profile","list","--out-file",str(path),"-o","bad",check=False).returncode
     assert json.loads(path.read_text())["current"] == "prod"
+    registry = Path(data("config", "path")["path"])
+    before = registry.read_bytes()
+    alias = home/"registry-alias"
+    alias.symlink_to(registry)
+    error(2, "usage", "profile", "use", "test", "--out-file", str(registry))
+    error(2, "usage", "version", "--out-file", str(alias))
+    assert registry.read_bytes() == before and alias.is_symlink()
     bad = home/"bad.json"
     bad.write_text("{")
     assert data("--config-file",str(bad),"profile","remove","prod","--dry-run")["executed"] is False

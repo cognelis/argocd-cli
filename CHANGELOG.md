@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — 2026-12-15
+
+- Prevent exports from overwriting the profile registry or upstream configuration.
+- Wait for each requested resource to match and reject an empty application selection. Set `--timeout` to bound waits for missing resources.
+- Warn on stderr when application refresh times out and the result may be stale.
+
 ## 0.4.1 — 2026-12-11
 
 - License the CLI's original code and Skill under MIT. Both native editions and the npm launcher include the original Argo CD Apache-2.0 license and attribution in `THIRD_PARTY_NOTICES.md`.
