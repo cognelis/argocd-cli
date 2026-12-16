@@ -2,7 +2,7 @@
 name: argocd-cli
 license: MIT
 metadata:
-  version: "0.4.2"
+  version: "0.4.3"
 description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 
@@ -33,4 +33,4 @@ For ordinary application checks, use the configured Argo CD profile. If the user
 
 For other native operations, use the relevant command's `--help`. In reports, name the profile and Application and give the observed revision and finding that answer the user's question.
 
-Keep `--out-file` separate from both configuration files. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. A refresh timeout in `app get` warns on stderr before retrying without refresh. For multi-source applications, `app list --path` and `--repo` use the first source. Check `spec.sources` in JSON to search the others.
+For management commands, use `--out-file` with a regular file outside profile storage. Keep it separate from both configuration files and their locks. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. A refresh timeout in `app get` warns on stderr before retrying without refresh. For multi-source applications, `app list --path` and `--repo` use the first source. Check `spec.sources` in JSON to search the others.

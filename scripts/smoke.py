@@ -150,6 +150,18 @@ with tempfile.TemporaryDirectory() as tmp:
     alias.symlink_to(registry)
     error(2, "usage", "profile", "use", "test", "--out-file", str(registry))
     error(2, "usage", "version", "--out-file", str(alias))
+    nested = home/"settings"/"sub"
+    nested.mkdir(parents=True)
+    (home/"jump").symlink_to(nested, target_is_directory=True)
+    fresh = nested.parent/"fresh.json"
+    error(2, "usage", "--config-file", str(fresh), "version", "--out-file", str(home/"jump"/".."/fresh.name))
+    assert not fresh.exists()
+    lock = Path(str(registry) + ".lock")
+    inode = lock.stat().st_ino
+    for target in (lock, Path(str(registry) + ".profiles")/"report"):
+        error(2, "usage", "profile", "use", "test", "--out-file", str(target))
+    error(1, "command_failed", "profile", "use", "test", "--out-file", str(path.parent))
+    assert lock.stat().st_ino == inode
     assert registry.read_bytes() == before and alias.is_symlink()
     bad = home/"bad.json"
     bad.write_text("{")

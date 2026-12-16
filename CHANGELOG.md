@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+## 0.4.3 — 2026-12-16
+
+- Check managed export destinations before changing profiles. Reject directories, special files and conflicts with configuration, locks or profile storage. For pipes, redirect standard output instead of passing a FIFO as an output file.
+
 ## 0.4.2 — 2026-12-15
 
 - Prevent exports from overwriting the profile registry or upstream configuration.

@@ -40,11 +40,11 @@ The public npm package downloads the native archive for your platform from GitHu
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
-npm install --global ./argocd-cli-0.4.2-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.4.3-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.4.2-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
+Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.4.3-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
@@ -91,7 +91,7 @@ New profiles use Keychain on macOS and Secret Service on Linux. For headless use
 
 Management commands show tables and labeled fields in a terminal. Pipes default to JSON with `schemaVersion`, `command`, `data` and `meta`. Use `-o table` or `-o text` for readable output in a pipe, `--json` for structured output in a terminal, and `--raw` for just the payload. `--out-file PATH` exports the selected format atomically. `doctor` emits local diagnostics even when unhealthy. `profile add` and `profile remove` accept offline `--dry-run`. Native commands retain upstream flags and output. Use `--timeout-seconds N` for bounded identity checks.
 
-Keep `--out-file` separate from both configuration files. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. A refresh timeout in `app get` warns on stderr before retrying without refresh. For multi-source applications, `app list --path` and `--repo` use the first source. Check `spec.sources` in JSON to search the others.
+For management commands, use `--out-file` with a regular file outside profile storage. Keep it separate from both configuration files and their locks. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. A refresh timeout in `app get` warns on stderr before retrying without refresh. For multi-source applications, `app list --path` and `--repo` use the first source. Check `spec.sources` in JSON to search the others.
 
 The CLI uses the Argo CD REST gateway for API operations. On a gRPC-only endpoint it connects directly using HTTP/2 gRPC or gRPC-Web. A token identifies the caller on each transport. Successful automatic negotiation is silent. Use `--grpc-web` to request gRPC-Web explicitly.
 

@@ -22,19 +22,52 @@ import (
 	"golang.org/x/term"
 )
 
-// Compare existing aliases and paths that a command may create during this invocation.
-func sameExportPath(a, b string) bool {
-	if b == "" {
-		return false
+// Resolve parent aliases even when the configuration has not been created yet.
+func exportLocation(path string) (string, error) {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Abs(resolved)
 	}
-	x, errX := filepath.Abs(a)
-	y, errY := filepath.Abs(b)
-	if errX == nil && errY == nil && x == y {
-		return true
+	// Split without cleaning ".." across a symlink.
+	dir, name := filepath.Split(strings.TrimRight(path, string(filepath.Separator)))
+	if dir == "" || name == "" {
+		return filepath.Abs(path)
 	}
-	left, errX := os.Stat(a)
-	right, errY := os.Stat(b)
-	return errX == nil && errY == nil && os.SameFile(left, right)
+	parent, err := exportLocation(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, name), nil
+}
+
+func checkExportPath(dest string, store productStore, upstream string) error {
+	info, err := os.Stat(dest)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if (info != nil && !info.Mode().IsRegular()) || dest == "" || os.IsPathSeparator(dest[len(dest)-1]) {
+		return errors.New("--out-file requires a regular file")
+	}
+	reserved := []string{store.Path, store.Path + ".lock", store.dir()}
+	if upstream != "" {
+		reserved = append(reserved, upstream, upstream+".lock")
+	}
+	output, err := exportLocation(dest)
+	if err != nil {
+		return err
+	}
+	for _, path := range reserved {
+		other, err := exportLocation(path)
+		if err != nil {
+			return err
+		}
+		existing, _ := os.Stat(path)
+		if output == other || strings.HasPrefix(output, other+string(filepath.Separator)) ||
+			strings.HasPrefix(other, output+string(filepath.Separator)) ||
+			(info != nil && existing != nil && os.SameFile(info, existing)) {
+			return productUsage("--out-file conflicts with configuration, lock or profile storage")
+		}
+	}
+	return nil
 }
 
 func productBytes(cmd *cobra.Command, b []byte) error {
@@ -244,7 +277,7 @@ func productFormatFlags(flags *pflag.FlagSet, formats string) {
 
 func productOutputFlags(cmd *cobra.Command) {
 	productFormatFlags(cmd.Flags(), "Management output format (auto, text, table, json or raw)")
-	cmd.Flags().String("out-file", "", "Atomically write output to a file")
+	cmd.Flags().String("out-file", "", "Atomically write output to a regular file")
 	run := cmd.RunE
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		if c.Flags().Changed("out-file") {
