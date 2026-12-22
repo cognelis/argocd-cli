@@ -23,6 +23,8 @@ CI caches Go modules and compiled packages per toolchain and platform. The compi
 
 Release builds strip debug information with `-s -w`. The eight native archives ship on GitHub Releases. The release job packs a single npm entry package with SHA-256 checksums for the four default platform archives. For the first npm publication, download the tagged `cognelis-argocd-cli-*.tgz` and `SHA256SUMS` into one directory and run `python3 scripts/publish.py DIRECTORY VERSION` with an npm account that can publish to the `@cognelis` scope. For subsequent tags, configure the npm trusted publisher for `@cognelis/argocd-cli` with repository `cognelis/argocd-cli` and workflow `release.yml`. The tag workflow requests an OIDC identity after verifying the GitHub Release artifacts.
 
+After npm publishes, the read-only `homebrew` job checks the same tag and tests the candidate formula on macOS. The [tap workflow](https://github.com/cognelis/homebrew-tools/actions/workflows/sync.yml) checks npm every ten minutes and publishes verified upgrades. To retry Homebrew alone, run **Sync CLI releases** on the tap's `main` branch. Leave the published tag and npm package unchanged.
+
 
 Both editions use the product command tree in `native/cli` and the transports in `native/api`. Build the default client with `go build -o .build/native-cli ./cmd/argocd-cli`. The full archive also links the pinned server, dashboard and comparison controller in `extension/engine`. The build checks that the official CLI is absent from the dependency graph. The full server uses the selected kubeconfig for in-cluster operations and an OS-allocated loopback port.
 
