@@ -60,6 +60,7 @@ flags	--skill-target	Choose Skill installation target	选择 Skill 安装目标
 flags	--language	Choose completion language	选择补全语言
 flags	--no-update-check	Skip the CLI release check	跳过 CLI 版本更新检查
 skills	targets	List Skill targets and directories	列出 Skill 目标和目录
+flags	--check	Exit 1 unless all Skills match	Skill 有差异时返回 1
 flags	--dir	Choose a skills root directory	指定 Skill 根目录
 skills	migrate	Migrate the legacy Codex Skill	迁移旧版 Codex Skill
 target	all	Shared skills and Claude Code	共享目录和 Claude Code

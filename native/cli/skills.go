@@ -167,13 +167,37 @@ type productSkillTarget struct {
 
 type productSkillReport []productSkillTarget
 
-func productSkillState(target, dir string, install bool) (productSkillReport, error) {
+// Check the complete selection before any install, including absent references.
+func checkSkillOutput(output string, targets skillLocations) error {
+	if output == "" {
+		return nil
+	}
+	var reserved []string
+	err := fs.WalkDir(assets.Bundle, "skills/argocd-cli", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		for _, target := range targets {
+			reserved = append(reserved, filepath.Join(target.Path, filepath.FromSlash(strings.TrimPrefix(name, "skills/"))))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return checkReservedPaths(output, reserved, "--out-file conflicts with managed Skill files")
+}
+
+func productSkillState(target, dir string, install bool, output string) (productSkillReport, error) {
 	paths, err := localSkillPaths()
 	if err != nil {
 		return nil, err
 	}
 	targets, err := paths.selectRoots(target, dir, install)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkSkillOutput(output, targets); err != nil {
 		return nil, err
 	}
 	return manageSkillRoots(targets, install)
@@ -349,22 +373,31 @@ func productSkills() *cobra.Command {
 	g.AddCommand(skillMigrationCommand())
 	for _, name := range []string{"status", "install"} {
 		var target, dir string
-		var dryRun bool
+		var dryRun, check bool
 		c := productCmd(name, name+" bundled Skill", 0, func(c *cobra.Command, _ []string) error {
 			if c.Flags().Changed("dir") && (strings.TrimSpace(dir) == "" || c.Flags().Changed("target")) {
 				return productUsage("use a nonempty --dir without --target")
 			}
-			data, err := productSkillState(target, dir, c.Name() == "install" && !dryRun)
+			output, _ := c.Flags().GetString("out-file")
+			data, err := productSkillState(target, dir, c.Name() == "install" && !dryRun, output)
 			if err != nil {
 				return err
 			}
-			return productOutput(c, data)
+			if err := productOutput(c, data); err != nil {
+				return err
+			}
+			if check && slices.ContainsFunc(data, func(row productSkillTarget) bool { return row.Status != "current" }) {
+				return productExitStatus(1)
+			}
+			return nil
 		})
 		c.Flags().StringVar(&target, "target", "both", "agents, codex, claude, all, both or a name from skills targets")
 		c.Flags().StringVar(&dir, "dir", "", "Choose a skills root directory instead of --target")
 		_ = c.MarkFlagDirname("dir")
 		if name == "install" {
 			c.Flags().BoolVar(&dryRun, "dry-run", false, "Preview Skill file differences without writing")
+		} else {
+			c.Flags().BoolVar(&check, "check", false, "Exit 1 after reporting any missing, different or unreadable Skill")
 		}
 		g.AddCommand(c)
 	}

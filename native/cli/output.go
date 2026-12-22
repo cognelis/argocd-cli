@@ -51,6 +51,11 @@ func checkExportPath(dest string, store productStore, upstream string) error {
 	if upstream != "" {
 		reserved = append(reserved, upstream, upstream+".lock")
 	}
+	return checkReservedPaths(dest, reserved, "--out-file conflicts with configuration, lock or profile storage")
+}
+
+func checkReservedPaths(dest string, reserved []string, message string) error {
+	info, _ := os.Stat(dest)
 	output, err := exportLocation(dest)
 	if err != nil {
 		return err
@@ -64,7 +69,7 @@ func checkExportPath(dest string, store productStore, upstream string) error {
 		if output == other || strings.HasPrefix(output, other+string(filepath.Separator)) ||
 			strings.HasPrefix(other, output+string(filepath.Separator)) ||
 			(info != nil && existing != nil && os.SameFile(info, existing)) {
-			return productUsage("--out-file conflicts with configuration, lock or profile storage")
+			return productUsage(message)
 		}
 	}
 	return nil

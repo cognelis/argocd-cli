@@ -2,13 +2,15 @@
 name: argocd-cli
 license: MIT
 metadata:
-  version: "0.4.3"
+  version: "0.5.0"
 description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 
 # Operate Argo CD
 
 Run `argocd-cli skills targets` for local installation roots. Use `skills install --target agents` for the shared directory, `--target claude` for Claude Code, or `--dir ROOT` for a project or custom skills root. Do not combine `--dir` with `--target`. Preview changes with `skills install --dry-run` using the same selection. Check `skills status` before replacing local edits. The default (`all` or `both`) keeps the Codex and Claude destinations. For an existing legacy Codex copy, preview `argocd-cli skills migrate --dry-run` and migrate only on explicit request. Preserve modified files and conflicting copies for review.
+
+For CI, run `argocd-cli skills status --check --dir ROOT --json` with the same root used for installation. Exit 0 means every selected Skill is current. Exit 1 with a status report means at least one is missing, different or unreadable. Review the file lists before reinstalling. Save reports outside managed files, including during a dry run.
 
 For “Argo help” (「Argo 帮助」), give two examples in the user's language. A help request alone needs no cluster access.
 

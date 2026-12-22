@@ -40,11 +40,11 @@ argocd-cli --profile test app list -o json
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.4.3-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.5.0-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.4.3-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
+只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.5.0-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
@@ -137,8 +137,10 @@ argocd-cli skills install --target agents --dry-run
 argocd-cli skills install --target agents
 argocd-cli skills install --target trae-cn
 argocd-cli skills install --dir "$PWD/.agents/skills"
-argocd-cli skills status --dir "$PWD/.agents/skills" --json
+argocd-cli skills status --dir "$PWD/.agents/skills" --check --json
 ```
+
+在 CI 中加上 `--check`。所有选中的 Skill 都是 `current` 时返回 0。只要有一项缺失、内容不同或不可读，就返回 1 并保留完整报告。省略该选项时，检查完成仍返回 0。状态检查、安装和预览的报告请保存到托管文件之外。
 
 - `agents`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`、`kimi` 和 `qwen` 等名称共用一个目录。其他读取该目录的本地 Agent 也能看到这些文件。`skills targets` 列出每个名称和解析后的根目录，不检测客户端是否已安装。
 - `claude`、`antigravity`、`trae`、`trae-cn`、`codebuddy`、`hermes`、`qoder`、`windsurf` 各用专属目录。按需指定，避免在同一客户端中重复加载。

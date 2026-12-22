@@ -20,6 +20,9 @@ var releasedSkillTrees = map[string]string{
 	"8f6511994b58724a16c7de54ca7d18d90c0f7037368a9656a0e16e2c694342ac": "v0.2.1, v0.2.2",
 	"d127e87b2edc1e3984a0565e4d9c529711efbcf075aa78d8b9fc4a112c2300f1": "v0.3.0",
 	"b9ef81702334999a94f824a47e7016e75ab6fd9b15cbcb4bc1c103ea838e941d": "v0.4.0",
+	"324ce94744ae10299952b95c485a46d79c365d183d2ed439bd7f50b208a32f94": "v0.4.1",
+	"81ef5011aee6d180dac496c7ecc8cf424495766fe080384b4c6d8d6750e6841d": "v0.4.2",
+	"46258c84523b67b16486940da458a2f6b11d8d43d72b1da3152e51bb73b235bf": "v0.4.3",
 }
 
 func skillDigest(tree fs.FS) (string, error) {
@@ -156,6 +159,17 @@ func migrateSkill(dryRun bool) (map[string]string, error) {
 func skillMigrationCommand() *cobra.Command {
 	var dryRun bool
 	cmd := productCmd("migrate", "Move a verified legacy Codex Skill to the shared directory", 0, func(c *cobra.Command, _ []string) error {
+		if output, _ := c.Flags().GetString("out-file"); output != "" {
+			paths, err := localSkillPaths()
+			if err != nil {
+				return err
+			}
+			// Migration verifies the entire tree, including unexpected entries.
+			reserved := []string{filepath.Join(paths.legacy, "argocd-cli"), filepath.Join(paths.shared, "argocd-cli")}
+			if err := checkReservedPaths(output, reserved, "--out-file conflicts with Skill migration"); err != nil {
+				return err
+			}
+		}
 		result, err := migrateSkill(dryRun)
 		if err != nil {
 			return err

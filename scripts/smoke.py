@@ -196,10 +196,26 @@ with tempfile.TemporaryDirectory() as tmp:
     error(2, "usage", "skills", "install", "--dir", "")
     plan = json.loads(run("skills", "install", "--dir", str(custom), "--dry-run").stdout)
     assert plan["command"] == "skills.plan" and plan["data"][0]["status"] == "missing"
+    checked = run("skills", "status", "--check", "--dir", str(custom), check=False)
+    assert checked.returncode == 1 and not checked.stderr and json.loads(checked.stdout)["data"] == plan["data"]
+    error(2, "usage", "skills", "install", "--dir", str(custom), "--out-file", str(custom/"argocd-cli/SKILL.md"))
     assert not custom.exists()
     assert data("skills", "install", "--dir", str(custom))[0]["agent"] == "custom"
     assert data("skills", "status", "--dir", str(custom))[0]["status"] == "current"
+    assert data("skills", "status", "--dir", str(custom), "--check")[0]["status"] == "current"
+    alias = home/"skill-alias"
+    alias.symlink_to(custom)
+    for action in (("status",), ("install", "--dry-run"), ("install",)):
+        error(2, "usage", "skills", *action, "--dir", str(custom), "--out-file", str(alias/"argocd-cli/SKILL.md"))
     assert (custom/"argocd-cli/SKILL.md").read_bytes() == (guide/"SKILL.md").read_bytes()
+    note = custom/"argocd-cli/references/triage.md"
+    note.write_text("local")
+    receipt = home/"skill-report.json"
+    checked = run("skill", "status", "--dir", str(custom), "--check", "--out-file", str(receipt), check=False)
+    assert checked.returncode == 1 and not checked.stdout and not checked.stderr
+    assert json.loads(receipt.read_text())["data"][0]["changedFiles"] == ["references/triage.md"]
+    error(2, "usage", "skills", "install", "--dir", str(custom), "--out-file", str(note))
+    assert note.read_text() == "local"
     assert data("skills", "install", "--target", "gemini")[0]["status"] == "installed"
     assert data("skills", "status", "--target", "agents")[0]["status"] == "current"
 
@@ -215,6 +231,8 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(guide, old)
         assert Path(data("skills", "status", "--target", "codex")[0]["path"]) == old
         assert run("skills", "install", "--target", "agents", check=False).returncode
+        error(2, "usage", "skills", "migrate", "--dry-run", "--out-file", str(old/"SKILL.md"))
+        error(2, "usage", "skills", "migrate", "--out-file", str(shared/"SKILL.md"))
         assert data("skills", "migrate", "--dry-run")["status"] == "planned"
         assert not shared.parent.exists() and old.exists()
         note = old/"local.md"

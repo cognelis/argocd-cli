@@ -110,6 +110,12 @@ func productInit(store *productStore, name *string) *cobra.Command {
 		if _, err := productTargets(target); target != "none" && err != nil {
 			return err
 		}
+		output, _ := cmd.Flags().GetString("out-file")
+		if target != "none" && output != "" {
+			if _, err := productSkillState(target, "", false, output); err != nil {
+				return err
+			}
+		}
 		previous, exists := st.Profiles[profile]
 		replace, _ := cmd.Flags().GetBool("replace")
 		if exists && !replace {
@@ -159,7 +165,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 			return err
 		}
 		if target != "none" {
-			if _, err := productSkillState(target, "", true); err != nil {
+			if _, err := productSkillState(target, "", true, output); err != nil {
 				return fmt.Errorf("profile saved; retry skills install --target %s: %w", target, err)
 			}
 		}

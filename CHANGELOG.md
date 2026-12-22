@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-22
+
+### Added
+
+- Run `skills status --check` in CI. It keeps the full report and exits 1 if any selected Skill is missing, different or unreadable. Plain `skills status` keeps its existing exit behavior.
+
+### Fixed
+
+- Reject status, preview and installation reports that would overwrite managed Skill files. The check runs before writing to any selected target.
+- Recognize unmodified legacy Codex installations from v0.4.1 through v0.4.3 and keep migration reports outside both Skill trees.
+
 ## 0.4.3 — 2026-12-16
 
 - Check managed export destinations before changing profiles. Reject directories, special files and conflicts with configuration, locks or profile storage. For pipes, redirect standard output instead of passing a FIFO as an output file.
