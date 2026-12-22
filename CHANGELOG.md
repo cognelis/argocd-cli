@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-## 0.5.0 — 2026-12-22
+## 0.5.1 — 2026-12-22
+
+This release includes the Skill changes from the v0.5.0 tag, which did not reach GitHub Releases or npm.
 
 ### Added
 
@@ -10,6 +12,7 @@
 
 ### Fixed
 
+- Keep `app wait --timeout` within the original time limit when a server deadline expires first. Reconnect while time remains and include the last observed application state on timeout.
 - Reject status, preview and installation reports that would overwrite managed Skill files. The check runs before writing to any selected target.
 - Recognize unmodified legacy Codex installations from v0.4.1 through v0.4.3 and keep migration reports outside both Skill trees.
 

@@ -318,8 +318,14 @@ func waitNativeApplication(c *cobra.Command, p *profileAPI, query map[string]str
 		if ctx.Err() != nil {
 			break
 		}
-		if err != nil && !hasAPIStatus(err, connect.CodeUnavailable, 503) && !hasAPIStatus(err, connect.CodeOutOfRange, 410) {
-			return nil, err
+		if err != nil {
+			// A server can expire its RPC before the local timer fires. For a
+			// bounded wait, reconnect within the original budget so we can still
+			// report the last state and the application's timeout.
+			boundedDeadline := seconds > 0 && hasAPIStatus(err, connect.CodeDeadlineExceeded, 504)
+			if !boundedDeadline && !hasAPIStatus(err, connect.CodeUnavailable, 503) && !hasAPIStatus(err, connect.CodeOutOfRange, 410) {
+				return nil, err
+			}
 		}
 		select {
 		case <-ctx.Done():
