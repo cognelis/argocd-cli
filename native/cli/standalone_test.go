@@ -33,7 +33,7 @@ func TestStandaloneApplications(t *testing.T) {
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"items": []any{
-			map[string]any{"metadata": map[string]string{"name": name, "namespace": "delivery"}, "serverExtension": int64(9007199254740993), "spec": map[string]any{"sources": []any{map[string]string{"repoURL": "https://repo.invalid", "path": "apps"}}, "destination": map[string]string{"name": "cluster"}}},
+			map[string]any{"metadata": map[string]string{"name": name, "namespace": "delivery"}, "status": map[string]any{"health": map[string]string{"status": "Degraded"}, "sync": map[string]string{"status": "OutOfSync"}}, "serverExtension": int64(9007199254740993), "spec": map[string]any{"sources": []map[string]string{{"repoURL": "https://repo.invalid", "path": "apps"}, {"repoURL": "https://config.invalid", "path": "prod", "targetRevision": "stable"}}, "destination": map[string]string{"name": "cluster"}}},
 			map[string]any{"metadata": map[string]string{"name": "other"}, "spec": map[string]string{"project": "other"}},
 		}})
 	})
@@ -107,6 +107,26 @@ func TestStandaloneApplications(t *testing.T) {
 		}
 		if got := run("", append(args, "-o", "json")...); !strings.Contains(got, "9007199254740993") || strings.Contains(got, `"other"`) {
 			t.Fatal("lost original API fields or mixed profiles")
+		}
+		multi := []string{"--profile", name, "app", "list", "-l", "team=demo", "-N", "delivery", "-r", "https://config.invalid", "-P", "prod"}
+		if got := run("", append(multi, "-o", "name")...); got != "" {
+			t.Fatal("changed default source matching", got)
+		}
+		multi = append(multi, "--any-source", "--health-status", "healthy,degraded", "--sync-status", "outofsync")
+		if got := run("", multi...); !strings.Contains(got, "stable") {
+			t.Fatal("missing matching source", got)
+		}
+		if got := run("", append(multi, "-o", "json")...); !strings.Contains(got, "https://repo.invalid") || !strings.Contains(got, "9007199254740993") {
+			t.Fatal("lost original sources", got)
+		}
+		if got := run("", append(multi, "-P", "apps", "-o", "name")...); got != "" {
+			t.Fatal("mixed repository and path from different sources", got)
+		}
+		if got := run("", append(args, "--sync-status", "Synced", "-o", "name")...); got != "" {
+			t.Fatal("sync filter ignored", got)
+		}
+		if got := run("", append(args, "--health-status", "Healthy", "-o", "name")...); got != "" {
+			t.Fatal("health filter ignored", got)
 		}
 	}
 	store := productStore{Path: os.Getenv("ARGOCD_CLI_CONFIG")}

@@ -2,7 +2,7 @@
 name: argocd-cli
 license: MIT
 metadata:
-  version: "0.5.1"
+  version: "0.6.0"
 description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 
@@ -35,4 +35,6 @@ For ordinary application checks, use the configured Argo CD profile. If the user
 
 For other native operations, use the relevant command's `--help`. In reports, name the profile and Application and give the observed revision and finding that answer the user's question.
 
-For management commands, use `--out-file` with a regular file outside profile storage. Keep it separate from both configuration files and their locks. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. If a server deadline expires first, the CLI reconnects within the remaining time and reports the last observed state on timeout. A refresh timeout in `app get` warns on stderr before retrying without refresh. For multi-source applications, `app list --path` and `--repo` use the first source. Check `spec.sources` in JSON to search the others.
+For management commands, use `--out-file` with a regular file outside profile storage. Keep it separate from both configuration files and their locks. For `app wait`, each positive resource selector must match a resource. Set `--timeout` to bound the wait. If a server deadline expires first, the CLI reconnects within the remaining time and reports the last observed state on timeout. A refresh timeout in `app get` warns on stderr before retrying without refresh.
+
+To find unhealthy deployments, use `app list --health-status Degraded,Progressing --sync-status OutOfSync -o name`. Values within each filter are alternatives and the filters apply together. Missing status counts as `Unknown`. By default, `--repo` and `--path` inspect the first source. Use `app list --any-source --repo https://git.example.com/config --path prod` to match both on the same source anywhere in a multi-source app. Wide output shows the first match. JSON and YAML retain every source.

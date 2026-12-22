@@ -91,3 +91,6 @@ target	codebuddy	Dedicated skills directory	专属 Skill 目录
 target	hermes	Dedicated skills directory	专属 Skill 目录
 target	qoder	Dedicated skills directory	专属 Skill 目录
 target	windsurf	Dedicated skills directory	专属 Skill 目录
+flags	--any-source	Match any application source	匹配任一应用来源
+flags	--health-status	Filter by health status	按健康状态筛选
+flags	--sync-status	Filter by sync status	按同步状态筛选

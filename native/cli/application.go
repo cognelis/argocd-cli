@@ -151,6 +151,26 @@ func (a applicationRow) columns(wide bool) []string {
 	return values
 }
 
+func statusMatches(status string, choices []string) bool {
+	if status == "" {
+		status = "Unknown"
+	}
+	return len(choices) == 0 || slices.ContainsFunc(choices, func(choice string) bool { return strings.EqualFold(choice, status) })
+}
+
+func (a applicationRow) matchingSource(repo, path string, anySource bool) (appSource, bool) {
+	sources := a.Spec.Sources
+	if !anySource || len(sources) == 0 || a.Spec.SourceHydrator != nil {
+		sources = []appSource{a.source()}
+	}
+	for _, s := range sources {
+		if (repo == "" || repo == s.RepoURL) && (path == "" || path == s.Path) {
+			return s, true
+		}
+	}
+	return appSource{}, false
+}
+
 func nativeApplications() []nativeAction {
 	list := &cobra.Command{Use: "list", Short: "List applications", Args: cobra.NoArgs}
 	f := list.Flags()
@@ -161,6 +181,35 @@ func nativeApplications() []nativeAction {
 	f.StringP("app-namespace", "N", "", "Only list applications in this namespace")
 	f.StringP("cluster", "c", "", "Filter by cluster name or URL")
 	f.StringP("path", "P", "", "Filter by source path")
+	f.Bool("any-source", false, "Match repository and path on any one source, not just the first")
+	statuses := []struct {
+		name   string
+		values []string
+	}{
+		{"health-status", []string{"Healthy", "Progressing", "Degraded", "Suspended", "Missing", "Unknown"}},
+		{"sync-status", []string{"Synced", "OutOfSync", "Unknown"}},
+	}
+	for _, filter := range statuses {
+		f.StringSlice(filter.name, nil, "Filter by status (comma-separated): "+strings.Join(filter.values, ", "))
+		_ = list.RegisterFlagCompletionFunc(filter.name, cobra.FixedCompletions(filter.values, cobra.ShellCompDirectiveNoFileComp))
+	}
+	list.Args = func(cmd *cobra.Command, args []string) error {
+		if err := cobra.NoArgs(cmd, args); err != nil {
+			return err
+		}
+		for _, filter := range statuses {
+			selected, _ := cmd.Flags().GetStringSlice(filter.name)
+			if cmd.Flags().Changed(filter.name) && len(selected) == 0 {
+				return fmt.Errorf("--%s requires a status", filter.name)
+			}
+			for _, value := range selected {
+				if value == "" || !statusMatches(value, filter.values) {
+					return fmt.Errorf("invalid --%s %q (choose %s)", filter.name, value, strings.Join(filter.values, ", "))
+				}
+			}
+		}
+		return nil
+	}
 	patch := &cobra.Command{Use: "patch APPNAME", Short: "Patch application", Args: cobra.ExactArgs(1)}
 	patch.Flags().String("patch", "", "Patch body")
 	patch.Flags().String("type", "json", "Patch type (json or merge)")
@@ -212,6 +261,9 @@ func listApplications(cmd *cobra.Command, _ []string, p *profileAPI) error {
 	if err != nil {
 		return err
 	}
+	anySource, _ := f.GetBool("any-source")
+	health, _ := f.GetStringSlice("health-status")
+	syncStatus, _ := f.GetStringSlice("sync-status")
 	projects, _ := f.GetStringArray("project")
 	repo, _ := f.GetString("repo")
 	cluster, _ := f.GetString("cluster")
@@ -227,9 +279,19 @@ func listApplications(cmd *cobra.Command, _ []string, p *profileAPI) error {
 		if a.Spec.Project == "" {
 			a.Spec.Project = "default"
 		}
-		src := a.source()
-		if len(projects) > 0 && !slices.Contains(projects, a.Spec.Project) || repo != "" && repo != src.RepoURL || path != "" && path != src.Path || cluster != "" && cluster != a.Spec.Destination.Server && cluster != a.Spec.Destination.Name {
+		if len(projects) > 0 && !slices.Contains(projects, a.Spec.Project) || cluster != "" && cluster != a.Spec.Destination.Server && cluster != a.Spec.Destination.Name {
 			continue
+		}
+		if !statusMatches(a.Status.Sync.Status, syncStatus) || !statusMatches(a.Status.Health.Status, health) {
+			continue
+		}
+		src, ok := a.matchingSource(repo, path, anySource)
+		if !ok {
+			continue
+		}
+		// Only the display row changes. Machine output uses the original item.
+		if anySource && len(a.Spec.Sources) > 0 {
+			a.Spec.Sources = []appSource{src}
 		}
 		rows = append(rows, a)
 		raw = append(raw, item)

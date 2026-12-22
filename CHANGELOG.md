@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-22
+
+### Added
+
+- Filter `app list` by health and sync status with `--health-status` and `--sync-status`. Combine `--any-source` with repository and path filters to inspect multi-source applications without mixing fields from different sources. The default remains first-source matching.
+
 ## 0.5.1 — 2026-12-22
 
 This release includes the Skill changes from the v0.5.0 tag, which did not reach GitHub Releases or npm.
