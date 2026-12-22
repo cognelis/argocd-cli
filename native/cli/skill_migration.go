@@ -25,6 +25,7 @@ var releasedSkillTrees = map[string]string{
 	"46258c84523b67b16486940da458a2f6b11d8d43d72b1da3152e51bb73b235bf": "v0.4.3",
 	"391493a58438e796bd34c786b1f29fd205fc3ee123f155b8792f67131e90ac89": "v0.5.0",
 	"bb4d88e12b8c898441549e0c1425f8b7b7e375416b271e45b3ce188def68358f": "v0.5.1",
+	"ee2c9223ad38b4e0b225b2eb685d558eed8c1c553d200451cc2526da3809fb3a": "v0.6.0",
 }
 
 func skillDigest(tree fs.FS) (string, error) {

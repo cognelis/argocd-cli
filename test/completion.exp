@@ -9,10 +9,14 @@ expect {
     -re {ready-[0-9.]+\r\n} {}
     timeout {exit 1}
 }
-foreach {setup label} [list {} "列出已保存的 profile" {argocd-cli config set language en >/dev/null; source "$ZDOTDIR/_argocd-cli"} "List saved profiles"] {
+foreach {setup label} [list {} "列出已保存的 profile" {argocd-cli config set language en >/dev/null && source "$ZDOTDIR/_argocd-cli" && print reloaded-$ZSH_VERSION} "List saved profiles"] {
     if {$setup ne {}} {
         send -- "$setup\r"
-        expect -re {\r\ndone> }
+        # ZLE can insert terminal control sequences before the prompt.
+        expect {
+            -re {reloaded-[0-9.]+\r\n} {}
+            timeout {puts stderr "Failed to reload English completions"; exit 1}
+        }
     }
     send -- "argocd-cli profile \t"
     expect {

@@ -2,7 +2,7 @@
 name: argocd-cli
 license: MIT
 metadata:
-  version: "0.6.0"
+  version: "0.6.1"
 description: Use for Argo CD help, application triage, local reconciliation reports, release previews, deployment verification, rollbacks, profiles, sessions and cluster administration.
 ---
 

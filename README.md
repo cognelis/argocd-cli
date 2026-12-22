@@ -6,7 +6,14 @@ A native client with named profiles, all 169 official Argo CD v3.5.0 command pat
 
 ## Quick start
 
-Install with Node.js 22.15 or newer and check the installed version.
+On macOS and Linux, install with [Homebrew](https://github.com/cognelis/homebrew-tools) to include Bash, Zsh and Fish completions. Homebrew installs the standard edition. For `--core`, use the full archive described below.
+
+```sh
+brew install cognelis/tools/argocd-cli
+argocd-cli --version
+```
+
+Alternatively, install with npm using Node.js 22.15 or later.
 
 ```sh
 npm install --global @cognelis/argocd-cli
@@ -40,11 +47,11 @@ The public npm package downloads the native archive for your platform from GitHu
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
-npm install --global ./argocd-cli-0.6.0-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.6.1-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.6.0-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
+Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.6.1-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 

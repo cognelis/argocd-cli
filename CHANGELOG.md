@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-22
+
+### Fixed
+
+- Handle spaces around comma-separated application statuses and show missing sync or health values as `Unknown` in the table. JSON and YAML preserve the server response.
+
+### Documentation
+
+- Document `brew install cognelis/tools/argocd-cli` in both the English and Simplified Chinese READMEs.
+
 ## 0.6.0 — 2026-12-22
 
 ### Added

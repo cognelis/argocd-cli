@@ -143,7 +143,7 @@ func (a applicationRow) columns(wide bool) []string {
 	if len(conditions) == 0 {
 		conditions = []string{"<none>"}
 	}
-	values := []string{a.name(), cluster, a.Spec.Destination.Namespace, a.Spec.Project, a.Status.Sync.Status, a.Status.Health.Status, policy, strings.Join(conditions, ",")}
+	values := []string{a.name(), cluster, a.Spec.Destination.Namespace, a.Spec.Project, displayStatus(a.Status.Sync.Status), displayStatus(a.Status.Health.Status), policy, strings.Join(conditions, ",")}
 	if wide {
 		src := a.source()
 		values = append(values, src.RepoURL, src.Path, src.TargetRevision)
@@ -151,11 +151,16 @@ func (a applicationRow) columns(wide bool) []string {
 	return values
 }
 
-func statusMatches(status string, choices []string) bool {
+func displayStatus(status string) string {
 	if status == "" {
-		status = "Unknown"
+		return "Unknown"
 	}
-	return len(choices) == 0 || slices.ContainsFunc(choices, func(choice string) bool { return strings.EqualFold(choice, status) })
+	return status
+}
+
+func statusMatches(status string, choices []string) bool {
+	status = displayStatus(status)
+	return len(choices) == 0 || slices.ContainsFunc(choices, func(choice string) bool { return strings.EqualFold(strings.TrimSpace(choice), status) })
 }
 
 func (a applicationRow) matchingSource(repo, path string, anySource bool) (appSource, bool) {
@@ -203,6 +208,7 @@ func nativeApplications() []nativeAction {
 				return fmt.Errorf("--%s requires a status", filter.name)
 			}
 			for _, value := range selected {
+				value = strings.TrimSpace(value)
 				if value == "" || !statusMatches(value, filter.values) {
 					return fmt.Errorf("invalid --%s %q (choose %s)", filter.name, value, strings.Join(filter.values, ", "))
 				}

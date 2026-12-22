@@ -112,7 +112,7 @@ func TestStandaloneApplications(t *testing.T) {
 		if got := run("", append(multi, "-o", "name")...); got != "" {
 			t.Fatal("changed default source matching", got)
 		}
-		multi = append(multi, "--any-source", "--health-status", "healthy,degraded", "--sync-status", "outofsync")
+		multi = append(multi, "--any-source", "--health-status", "healthy, degraded ", "--sync-status", " outofsync ")
 		if got := run("", multi...); !strings.Contains(got, "stable") {
 			t.Fatal("missing matching source", got)
 		}
@@ -259,5 +259,17 @@ func TestLocalSettingsAndLogout(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	if err != nil || bytes.Contains(raw, []byte(secret)) || !bytes.Contains(raw, []byte("external-setting")) || revokes.Load() != 1 {
 		t.Fatal("unexpected persisted config or revocation count")
+	}
+}
+
+func TestApplicationMissingStatuses(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		cols := (applicationRow{}).columns(wide)
+		if cols[4] != "Unknown" || cols[5] != "Unknown" {
+			t.Fatalf("missing statuses in table: %q", cols)
+		}
+	}
+	if !statusMatches("", []string{"Healthy", " unknown "}) || statusMatches("", []string{"Healthy"}) {
+		t.Fatal("missing status must match Unknown only")
 	}
 }
