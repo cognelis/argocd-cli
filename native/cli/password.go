@@ -1,14 +1,13 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -43,21 +42,24 @@ func productSetPassword(s *productStore, selected func() (string, error)) *cobra
 			}
 			server["certificate-authority-data"] = base64.StdEncoding.EncodeToString(pem)
 		}
-		var pass []byte
-		if term.IsTerminal(int(os.Stdin.Fd())) && !stdin {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Password for %s at %s (save to %s): ", username, server["server"], ref.Backend)
-			pass, err = term.ReadPassword(int(os.Stdin.Fd()))
-			fmt.Fprintln(cmd.ErrOrStderr())
-		} else if stdin && !term.IsTerminal(int(os.Stdin.Fd())) {
-			pass, err = io.ReadAll(io.LimitReader(cmd.InOrStdin(), 65537))
-		} else {
+		input := cmd.InOrStdin()
+		interactive := term.IsTerminal(int(os.Stdin.Fd()))
+		if interactive == stdin {
 			return productUsage("enter the password at the hidden terminal prompt or pipe it with --password-stdin")
 		}
+		if interactive {
+			prompt := fmt.Sprintf("Password for %s at %s (save to %s): ", username, server["server"], ref.Backend)
+			pass, err := readHidden(os.Stdin, cmd.ErrOrStderr(), prompt)
+			if err != nil {
+				return err
+			}
+			input = bytes.NewReader(pass)
+		}
+		value, err := productCredential(input)
 		if err != nil {
 			return err
 		}
-		value := strings.TrimSuffix(strings.TrimSuffix(string(pass), "\n"), "\r")
-		if username == "" || value == "" || len(pass) > 65536 || strings.ContainsAny(value, "\r\n") {
+		if username == "" {
 			return productUsage("supply a username and one nonempty password")
 		}
 		cfg.Login = &productLogin{Username: username, Password: value}

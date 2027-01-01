@@ -30,13 +30,27 @@ func productNewConfig(name, address string) (productNative, error) {
 	}, nil
 }
 
-func productToken(input io.Reader) (string, error) {
-	b, err := io.ReadAll(io.LimitReader(input, 65537))
+const maxCredentialBytes = 64 << 10
+
+func productCredential(input io.Reader) (string, error) {
+	// Allow CRLF and one extra byte to distinguish oversized input.
+	b, err := io.ReadAll(io.LimitReader(input, maxCredentialBytes+3))
 	if err != nil {
 		return "", err
 	}
-	token := strings.TrimRight(string(b), "\r\n")
-	if len(b) > 65536 || token == "" || strings.ContainsAny(token, " \t\r\n") {
+	value := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+	if len(value) > maxCredentialBytes || value == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return "", productUsage("provide one credential of at most 64 KiB")
+	}
+	return value, nil
+}
+
+func productToken(input io.Reader) (string, error) {
+	token, err := productCredential(input)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(token, " \t") {
 		return "", productUsage("invalid token input")
 	}
 	return token, nil
@@ -128,9 +142,7 @@ func productInit(store *productStore, name *string) *cobra.Command {
 		for {
 			var input io.Reader = reader
 			if !stdin {
-				fmt.Fprint(cmd.ErrOrStderr(), "API token: ")
-				secret, err := term.ReadPassword(int(os.Stdin.Fd()))
-				fmt.Fprintln(cmd.ErrOrStderr())
+				secret, err := readHidden(os.Stdin, cmd.ErrOrStderr(), "API token: ")
 				if err != nil {
 					return err
 				}

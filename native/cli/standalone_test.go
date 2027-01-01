@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
@@ -14,8 +15,37 @@ import (
 	"testing"
 )
 
+func TestTokenInputLimitExcludesLineEnding(t *testing.T) {
+	token := strings.Repeat("a", 64<<10)
+	for _, suffix := range []string{"", "\n", "\r\n"} {
+		if got, err := productToken(strings.NewReader(token + suffix)); err != nil || got != token {
+			t.Fatalf("token with ending %q was not preserved: %v", suffix, err)
+		}
+	}
+	for _, value := range []string{token + "x", token + "\r\nextra", "one\ntwo", "a\x00b"} {
+		if _, err := productToken(strings.NewReader(value)); err == nil {
+			t.Fatal("accepted invalid token")
+		}
+	}
+}
+
+func TestLongHiddenCredential(t *testing.T) {
+	read := func(input string) ([]byte, error) {
+		return readHiddenLine(bufio.NewReader(strings.NewReader(input)))
+	}
+	secret := strings.Repeat(rand.Text(), 160)
+	if value, err := read("discard\x15" + secret + "错\x7f\r"); err != nil || string(value) != secret {
+		t.Fatal("long paste or editing changed the credential")
+	}
+	for _, input := range []string{secret + "\x03", secret + "\x04", strings.Repeat("x", 65537) + "\n"} {
+		if value, err := read(input); err == nil || len(value) != 0 {
+			t.Fatal("accepted partial credential")
+		}
+	}
+}
+
 func TestStandaloneApplications(t *testing.T) {
-	secrets := map[string]string{rand.Text(): "one", rand.Text(): "two"}
+	secrets := map[string]string{strings.Repeat(rand.Text(), 160): "one", rand.Text(): "two"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"Version":"v3"}`)) })
 	mux.HandleFunc("GET /api/v1/session/userinfo", func(w http.ResponseWriter, r *http.Request) {

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"errors"
 	"fmt"
@@ -32,22 +33,66 @@ func nativeLoginFlags(c *cobra.Command, initial bool) {
 	}
 }
 
+// Canonical terminal input can drop a long pasted token and its final Enter.
+func readHidden(file *os.File, out io.Writer, prompt string) (value []byte, err error) {
+	fd := int(file.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, term.Restore(fd, state))
+		fmt.Fprintln(out)
+	}()
+	fmt.Fprint(out, prompt)
+	return readHiddenLine(bufio.NewReader(file))
+}
+
+func readHiddenLine(input *bufio.Reader) ([]byte, error) {
+	var value []byte
+	for {
+		ch, err := input.ReadByte()
+		if err != nil {
+			return nil, err
+		}
+		switch ch {
+		case '\r', '\n':
+			if len(value) > maxCredentialBytes {
+				return nil, productUsage("provide one credential of at most 64 KiB")
+			}
+			return value, nil
+		case 3, 4:
+			return nil, errors.New("credential entry cancelled")
+		case '\b', 127:
+			if len(value) <= maxCredentialBytes {
+				_, n := utf8.DecodeLastRune(value)
+				value = value[:len(value)-n]
+			}
+		case 21:
+			value = value[:0]
+		default:
+			if len(value) <= maxCredentialBytes {
+				value = append(value, ch)
+			}
+		}
+	}
+}
+
 func readLoginField(c *cobra.Command, reader *bufio.Reader, prompt string, secret bool) (string, error) {
 	in := c.InOrStdin()
 	if file, ok := in.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		fmt.Fprint(c.ErrOrStderr(), prompt)
 		if secret {
-			b, err := term.ReadPassword(int(file.Fd()))
-			fmt.Fprintln(c.ErrOrStderr())
+			b, err := readHidden(file, c.ErrOrStderr(), prompt)
 			return string(b), err
 		}
+		fmt.Fprint(c.ErrOrStderr(), prompt)
 	}
 	value, err := reader.ReadString('\n')
 	if err != nil && !(errors.Is(err, io.EOF) && value != "") {
 		return "", errors.New("credential input unavailable")
 	}
 	value = strings.TrimSuffix(strings.TrimSuffix(value, "\n"), "\r")
-	if len(value) == 0 || len(value) > 65536 {
+	if len(value) == 0 || len(value) > maxCredentialBytes {
 		return "", errors.New("provide one credential of at most 64 KiB")
 	}
 	return value, nil

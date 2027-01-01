@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const productVersion = "0.6.1"
+const productVersion = "0.6.2"
 
 func productArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(c *cobra.Command, args []string) error {

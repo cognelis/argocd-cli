@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.6.2 — 2027-01-01
+
+### Fixed
+
+- Preserve long tokens and passwords pasted at the hidden login prompt. The 64 KiB input limit now excludes a final LF or CRLF, including when piping credentials from a secret manager.
+
 ## 0.6.1 — 2026-12-22
 
 ### Fixed
