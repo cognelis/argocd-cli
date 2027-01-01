@@ -49,6 +49,7 @@ config.set	credential-store	Credential store	凭据存储
 language	en	English	英文
 language	zh	Chinese	中文
 credential-store	keychain	System keychain	系统钥匙串
+credential-store	security	macOS keychain via security	通过 security 访问 macOS 钥匙串
 credential-store	file	Private local file	本地私有文件
 output	auto	Choose automatically	自动选择
 output	json	JSON envelope	JSON 封装

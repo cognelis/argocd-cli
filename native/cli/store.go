@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,7 +38,7 @@ func (s productStore) state() (productSelection, error) {
 	if err != nil {
 		return st, err
 	}
-	if st.Backend != "file" && st.Backend != "keychain" {
+	if !slices.Contains(credentialStores(), st.Backend) {
 		return st, productConfigError{errors.New("invalid credential store")}
 	}
 	if st.Language != "en" && st.Language != "zh" {
@@ -148,7 +149,10 @@ func (s productStore) location(r productRef) (string, error) {
 	switch r.Backend {
 	case "file":
 		return filepath.Join(filepath.Dir(p), r.ID), nil
-	case "keychain":
+	case "keychain", "security":
+		if r.Backend == "security" && runtime.GOOS != "darwin" {
+			return "", productConfigError{errors.New("the security credential store requires macOS")}
+		}
 		abs, err := filepath.Abs(s.Path)
 		if err != nil {
 			return "", err
@@ -169,7 +173,10 @@ func (s productStore) load(r productRef) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.Backend == "keychain" {
+	if useSecurityTool(r.Backend) {
+		return readSecurityProfile(p)
+	}
+	if r.Backend != "file" {
 		v, err := productGetSecret(productService, p)
 		return []byte(v), err
 	}
@@ -189,6 +196,8 @@ func (s productStore) erase(r productRef) error {
 	}
 	if r.Backend == "file" {
 		err = os.Remove(p)
+	} else if useSecurityTool(r.Backend) {
+		_, err = runSecurity("", "delete-generic-password", "-s", productService, "-a", p)
 	} else {
 		err = productDeleteSecret(productService, p)
 	}
@@ -203,7 +212,9 @@ func (s productStore) stage(name, backend string, b []byte) (productRef, error) 
 	if err != nil {
 		return r, err
 	}
-	if backend == "keychain" {
+	if useSecurityTool(backend) {
+		err = writeSecurityProfile(p, b)
+	} else if backend != "file" {
 		err = productSetSecret(productService, p, string(b))
 	} else {
 		err = productWrite(p, b)
@@ -260,6 +271,12 @@ func (s productStore) migrate(backend string, migrate bool) (int, error) {
 			for _, name := range st.names() {
 				old := st.Profiles[name]
 				if old.Backend == backend {
+					continue
+				}
+				// Switching access methods preserves the same Keychain item and its permissions.
+				if (old.Backend == "security" && backend == "keychain") || (old.Backend == "keychain" && backend == "security") {
+					old.Backend = backend
+					st.Profiles[name] = old
 					continue
 				}
 				b, err := s.load(old)

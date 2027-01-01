@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.7.0 — 2027-01-01
+
+### Added
+
+- On macOS, use `argocd-cli config set credential-store security --migrate` to access existing Keychain profiles through `/usr/bin/security`. This can reduce approval prompts after upgrades. Switching between Keychain access methods retains the same items and reports zero copies.
+
+### Fixed
+
+- Shell completion accepts an explicit `--config-file` without reporting a duplicate flag.
+
 ## 0.6.2 — 2027-01-01
 
 ### Fixed

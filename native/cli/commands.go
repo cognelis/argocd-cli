@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const productVersion = "0.6.2"
+const productVersion = "0.7.0"
 
 func productArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(c *cobra.Command, args []string) error {
@@ -54,9 +54,12 @@ func addProductCommands(root, version, login *cobra.Command) {
 	}
 	root.PersistentFlags().StringVar(&store.Path, "config-file", defaultConfig, "Product profile registry")
 	root.PersistentFlags().StringVar(&name, "profile", "", "Use this profile for one invocation")
-	for _, key := range []string{"profile", "timeout-seconds", "config-file"} {
-		f := root.PersistentFlags().Lookup(key)
-		f.Value = &productOnce{Value: f.Value}
+	// Cobra parses persistent flags twice while resolving a shell completion.
+	if !productCompleting() {
+		for _, key := range []string{"profile", "timeout-seconds", "config-file"} {
+			f := root.PersistentFlags().Lookup(key)
+			f.Value = &productOnce{Value: f.Value}
+		}
 	}
 	selected := func() (string, error) {
 		if name != "" {

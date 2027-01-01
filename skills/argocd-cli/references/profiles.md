@@ -1,6 +1,8 @@
 # Profile credentials and recovery
 
-For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction.
+On macOS, run `argocd-cli config set credential-store security --migrate` to use `/usr/bin/security` across CLI upgrades. Without `--migrate`, only new profiles use the new default. Switching between `keychain` and `security` with `--migrate` keeps the same Keychain items and reports zero copies. File profiles are copied and verified. Test access in a terminal before scheduling a job. macOS may request approval on first access or when a large profile needs a native write.
+
+For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction. This mode stays in process and requires native access even if the system tool has been approved.
 
 Inspect the selected registry with `config path` and its redacted inventory with `config show`. Pass `--config-file PATH` to use a separate registry. Choose the profile explicitly for concurrent sessions. Configure a new environment with its HTTPS URL and a token from standard input, or configure a local account after `profile add`. The server controls session validity. Use `--server-crt PATH` during initialization for a private certificate authority.
 

@@ -47,11 +47,11 @@ The public npm package downloads the native archive for your platform from GitHu
 For offline installation, download the native npm tarball matching your OS and CPU and `SHA256SUMS` from the project's GitHub Releases. Verify the archive against its checksum, then install it locally. The package includes the native executable, both plugin manifests and all Skill files.
 
 ```sh
-npm install --global ./argocd-cli-0.6.2-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.7.0-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.6.2-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
+Choose the full archive for Kubernetes-only access with `--core` or local controller comparisons with `admin app get-reconcile-results --refresh`. For example, substitute `argocd-cli-core-0.7.0-darwin-arm64.tgz` in the install command above, adjusting the platform as needed. Both archives provide the same executable name, so install one edition. The default edition forwards the deployed dashboard and retains its login. The full edition serves a local dashboard with the selected Kubernetes identity. Both bind to loopback.
 
 Release builds target macOS and Linux on x64 and ARM64. To build from source use Go 1.26.4, Git, Make, Python 3.9+, Node 24 and pnpm 10.28.1. The build fetches the pinned upstream commit and builds its UI from its lockfile.
 
@@ -64,7 +64,9 @@ python3 scripts/package.py dist/argocd-cli
 
 ## Connect
 
-For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction.
+On macOS, run `argocd-cli config set credential-store security --migrate` to use `/usr/bin/security` across CLI upgrades. Without `--migrate`, only new profiles use the new default. Switching between `keychain` and `security` with `--migrate` keeps the same Keychain items and reports zero copies. File profiles are copied and verified. Test access in a terminal before scheduling a job. macOS may request approval on first access or when a large profile needs a native write.
+
+For unattended macOS runs, set `ARGOCD_CLI_KEYCHAIN_NO_UI=1` to return an error if accessing the Keychain would require interaction. This mode stays in process and requires native access even if the system tool has been approved.
 
 To add a second environment and switch back to the `test` profile created above, run the following commands.
 

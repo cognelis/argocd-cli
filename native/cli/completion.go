@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -22,8 +23,8 @@ func productConfigSet(store *productStore) *cobra.Command {
 	cmd := productCmd("set SETTING VALUE", "Change a configuration setting", 2, func(c *cobra.Command, a []string) error {
 		switch a[0] {
 		case "credential-store":
-			if a[1] != "keychain" && a[1] != "file" {
-				return productUsage("choose keychain or file")
+			if !slices.Contains(credentialStores(), a[1]) {
+				return productUsage("choose a credential store from " + strings.Join(credentialStores(), ", "))
 			}
 			if a[1] == "file" && !plain {
 				if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -60,6 +61,7 @@ func productConfigSet(store *productStore) *cobra.Command {
 			return productUsage("choose language or credential-store")
 		}
 	})
+	cmd.Long = "Set the default profile, language or credential store (" + strings.Join(credentialStores(), ", ") + ")."
 	cmd.Flags().BoolVar(&migrate, "migrate", false, "Move existing profiles to the selected backend")
 	cmd.Flags().BoolVar(&plain, "allow-plaintext", false, "Allow private files containing plaintext credentials")
 	return cmd
@@ -112,10 +114,13 @@ func productCompletion(c *cobra.Command, store *productStore) {
 		return productBytes(c, buf.Bytes())
 	}
 }
+func productCompleting() bool {
+	return len(os.Args) > 1 && (os.Args[1] == cobra.ShellCompRequestCmd || os.Args[1] == cobra.ShellCompNoDescRequestCmd)
+}
 func productCompletions(root *cobra.Command, store *productStore) {
 	// Cobra builds its hidden completion command after the root constructor returns.
 	lookup := *store
-	completing := len(os.Args) > 1 && (os.Args[1] == cobra.ShellCompRequestCmd || os.Args[1] == cobra.ShellCompNoDescRequestCmd)
+	completing := productCompleting()
 	if completing {
 		args := os.Args[2:]
 		for i, word := range args {
@@ -213,7 +218,7 @@ func productCompletions(root *cobra.Command, store *productStore) {
 					case len(args) == 1 && args[0] == "language":
 						return enums("language", "en", "zh")(cmd, args, w)
 					case len(args) == 1 && args[0] == "credential-store":
-						return enums("credential-store", "file", "keychain")(cmd, args, w)
+						return enums("credential-store", credentialStores()...)(cmd, args, w)
 					}
 					return nil, cobra.ShellCompDirectiveNoFileComp
 				}

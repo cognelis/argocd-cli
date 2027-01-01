@@ -47,11 +47,11 @@ argocd-cli --profile test app list -o json
 如需离线安装，从本项目的 GitHub Releases 下载与系统、CPU 匹配的原生 npm 压缩包和 `SHA256SUMS`。核对校验和后运行以下命令。包内含原生二进制、两份插件清单及完整 Skill。
 
 ```sh
-npm install --global ./argocd-cli-0.6.2-darwin-arm64.tgz
+npm install --global ./argocd-cli-0.7.0-darwin-arm64.tgz
 argocd-cli --version
 ```
 
-只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.6.2-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
+只有使用 Kubernetes 凭据运行本地 Argo CD 服务（`--core`），或使用 `admin app get-reconcile-results --refresh` 在本地重新计算应用状态时，才需要完整包。此时选择同一发行版的 `argocd-cli-core-0.7.0-darwin-arm64.tgz`（按平台替换后缀），用上面的 npm 命令安装。两个包提供同名可执行文件，任选其一。默认包的 `admin dashboard` 将已部署的 UI 转发到本机并保留原有登录；完整包使用所选 Kubernetes 身份在本机提供 UI。两种模式都只监听回环地址。
 
 发布流程面向 macOS、Linux 的 x64 和 ARM64。源码构建需要 Go 1.26.4、Git、Make、Python 3.9+、Node 24 和 pnpm 10.28.1。脚本固定上游 Git 提交，按锁文件构建 UI。
 
@@ -64,7 +64,9 @@ python3 scripts/package.py dist/argocd-cli
 
 ## 连接与切换
 
-在 macOS 上无人值守运行时，可设置 `ARGOCD_CLI_KEYCHAIN_NO_UI=1`。如果钥匙串需要人工授权，命令会直接返回错误。
+在 macOS 上，运行 `argocd-cli config set credential-store security --migrate` 可通过系统的 `/usr/bin/security` 访问钥匙串，减少升级后的重复授权。不加 `--migrate` 时只改变新 profile 的默认值。加上该选项后，`keychain` 与 `security` 之间的切换会保留原条目，复制数量为 0。文件中的 profile 会复制并验证。首次访问或大配置需要原生接口写入时，系统可能请求授权。安排后台任务前，建议先在终端验证访问。
+
+在 macOS 上无人值守运行时，可设置 `ARGOCD_CLI_KEYCHAIN_NO_UI=1`。如果钥匙串需要人工授权，命令会直接返回错误。此模式仅使用进程内原生接口，无法沿用系统工具的授权。
 
 如需添加第二个环境，再切回上面创建的 `test`，可运行以下命令。
 

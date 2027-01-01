@@ -99,6 +99,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert set(json.loads(run("--profile", "not-configured", "version", "--client", "-o", "json").stdout)) == {"client"}
     assert "Available Commands" in run().stdout
     assert run("profile", "import", check=False).returncode
+    security_config = ["--config-file", str(home/"security.json")]
+    choices = run("__complete", *security_config, "config", "set", "credential-store", "").stdout
+    assert "keychain" in choices and "file" in choices
+    if sys.platform == "darwin":
+        assert "security" in choices
+        for flags in ([], ["--migrate"]):
+            receipt = data(*security_config, "config", "set", "credential-store", "security", *flags)
+            assert receipt == {"credentialStore": "security", "migrated": 0}
+        assert data(*security_config, "config", "show")["credentialStore"] == "security"
+    else:
+        assert "security" not in choices
+        error(2, "usage", *security_config, "config", "set", "credential-store", "security")
+        assert not (home/"security.json").exists()
+
     run("config", "set", "credential-store", "file", "--allow-plaintext")
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(lambda p: run("profile", "add", p, "--url", f"https://{p}.invalid"), ("test", "prod")))
